@@ -1272,7 +1272,7 @@ static int applyQPAdaptationSubCtu (CodingStructure &cs, const UnitArea ctuArea,
         {
           continue;
         }
-        cs.picture->m_subCtuQP[addr] = (int8_t)Clip3 (0, MAX_QP, adaptedCtuQP + apprI3Log2 (subAct[addr] * sumAct));
+        cs.picture->m_subCtuQP[addr] = (int8_t)Clip3 (0, MAX_QP, adaptedCtuQP + apprI3Log2 (subAct[addr] * sumAct)); // En realidad es adaptedCtuQp - apprI3Log2 (sumaAct / subAct[addr])
 #if SHARP_LUMA_DELTA_QP
 
         // change adapted QP based on mean sub-CTU luma value (Sharp)

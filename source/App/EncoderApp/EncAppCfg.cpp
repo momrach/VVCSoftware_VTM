@@ -4767,10 +4767,15 @@ void EncAppCfg::xPrintParameter()
   msg( DETAILS, "Cb QP Offset (dual tree)               : %d (%d)\n", m_cbQpOffset, m_cbQpOffsetDualTree);
   msg( DETAILS, "Cr QP Offset (dual tree)               : %d (%d)\n", m_crQpOffset, m_crQpOffsetDualTree);
   msg( DETAILS, "QP adaptation                          : %d (range=%d)\n", m_bUseAdaptiveQP, (m_bUseAdaptiveQP ? m_iQPAdaptationRange : 0) );
+#if ENABLE_QPA
+  msg( DETAILS, "QPA                                    : %d\n", m_bUsePerceptQPA);
+  msg( DETAILS, "use WPSNR                              : %d\n", m_bUseWPSNR);
+#endif
   msg( DETAILS, "GOP size                               : %d\n", m_iGOPSize );
   msg( DETAILS, "Input bit depth                        : (Y:%d, C:%d)\n", m_inputBitDepth[CHANNEL_TYPE_LUMA], m_inputBitDepth[CHANNEL_TYPE_CHROMA] );
   msg( DETAILS, "MSB-extended bit depth                 : (Y:%d, C:%d)\n", m_MSBExtendedBitDepth[CHANNEL_TYPE_LUMA], m_MSBExtendedBitDepth[CHANNEL_TYPE_CHROMA] );
   msg( DETAILS, "Internal bit depth                     : (Y:%d, C:%d)\n", m_internalBitDepth[CHANNEL_TYPE_LUMA], m_internalBitDepth[CHANNEL_TYPE_CHROMA] );
+  msg( DETAILS, "Output bit depth                       : (Y:%d, C:%d)\n", m_outputBitDepth[CHANNEL_TYPE_LUMA], m_outputBitDepth[CHANNEL_TYPE_CHROMA] );
   if (m_cuChromaQpOffsetList.size() > 0)
   {
     msg( DETAILS, "Chroma QP offset list                  : (" );
@@ -4969,7 +4974,7 @@ void EncAppCfg::xPrintParameter()
     }
     msg(VERBOSE, " ] ");
   }
-    msg(VERBOSE, "Reshape:%d ", m_lmcsEnabled);
+    msg(VERBOSE, "Reshape[LMCS]:%d ", m_lmcsEnabled);
     if (m_lmcsEnabled)
     {
       msg(VERBOSE, "(Signal:%s ", m_reshapeSignalType == 0 ? "SDR" : (m_reshapeSignalType == 2 ? "HDR-HLG" : "HDR-PQ"));

@@ -16,8 +16,12 @@ BUILD_SCRIPT := $(CURDIR)/cmake/CMakeBuild/bin/cmake.py
 #  make <project>-cp  => clean + build variant=relwithdebinfo
 #
 
-TARGETS := CommonLib DecoderAnalyserApp DecoderAnalyserLib DecoderApp DecoderLib 
-TARGETS += EncoderApp EncoderLib Utilities SEIRemovalApp StreamMergeApp
+#TARGETS := CommonLib DecoderAnalyserApp DecoderAnalyserLib DecoderApp DecoderLib 
+#TARGETS += EncoderApp EncoderLib Utilities SEIRemovalApp StreamMergeApp
+
+TARGETS := CommonLib DecoderApp DecoderLib
+TARGETS += EncoderApp EncoderLib Utilities
+
 
 ifeq ($(OS),Windows_NT)
   ifneq ($(MSYSTEM),)
