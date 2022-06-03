@@ -153,6 +153,10 @@ protected:
   TrQuant*        m_pcTrQuant;
   EncReshape*     m_pcReshape;
 
+  // Mels
+  uint32_t        m_MaskingMode;   // Texture Masking mode
+  // ---------------
+
   // ME parameters
   int             m_iSearchRange;
   int             m_bipredSearchRange; // Search range for bi-prediction

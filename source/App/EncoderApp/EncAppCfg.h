@@ -475,6 +475,9 @@ protected:
 #endif
 
   // coding tools (encoder-only parameters)
+  // Mels
+  uint32_t m_MaskingMode;           ///< The texture masking mode, 0 = no, 1 = Tong, 2 = Colines (Tong delta QP)
+  // ------------------------------
   bool      m_bUseASR;                                        ///< flag for using adaptive motion search range
   bool      m_bUseHADME;                                      ///< flag for using HAD in sub-pel ME
   bool      m_useRDOQ;                                       ///< flag for using RD optimized quantization

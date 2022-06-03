@@ -645,6 +645,9 @@ void EncApp::xInitLibCfg()
   m_cEncLib.setWeightedPredictionMethod( m_weightedPredictionMethod );
 
   //====== Tool list ========
+  // Mels
+  m_cEncLib.setMaskingMode(m_MaskingMode);
+  // --------------------------------------------
 #if SHARP_LUMA_DELTA_QP
   m_cEncLib.setLumaLevelToDeltaQPControls                        ( m_lumaLevelToDeltaQPMapping );
 #endif

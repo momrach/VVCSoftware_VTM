@@ -492,6 +492,9 @@ protected:
 #endif
 
   //====== Tool list ========
+  // Mels
+  uint32_t  m_MaskingMode;
+  // ---------------
   int       m_inputBitDepth[MAX_NUM_CHANNEL_TYPE];         ///< bit-depth of input file
   int       m_bitDepth[MAX_NUM_CHANNEL_TYPE];
   bool      m_bUseASR;
@@ -1620,6 +1623,10 @@ public:
 #endif
 
   //==== Tool list ========
+  // Mels
+  void      setMaskingMode( uint32_t b)     { m_MaskingMode = b; }
+  uint32_t  getMaskingMode() const          { return m_MaskingMode; }
+  // --------------
   void      setBitDepth( const ChannelType chType, int internalBitDepthForChannel ) { m_bitDepth[chType] = internalBitDepthForChannel; }
   void      setInputBitDepth( const ChannelType chType, int internalBitDepthForChannel ) { m_inputBitDepth[chType] = internalBitDepthForChannel; }
   int*      getInputBitDepth()                              { return m_inputBitDepth; }

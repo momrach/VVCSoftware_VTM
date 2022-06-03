@@ -228,6 +228,10 @@ void InterSearch::init( EncCfg*        pcEncCfg,
   m_useCompositeRef              = useCompositeRef;
   m_pcReshape                    = pcReshape;
 
+  // Mels
+  m_MaskingMode                  = m_pcEncCfg->getMaskingMode();
+  // -------------------------
+
   for( uint32_t iDir = 0; iDir < MAX_NUM_REF_LIST_ADAPT_SR; iDir++ )
   {
     for (uint32_t refIdx = 0; refIdx < MAX_IDX_ADAPT_SR; refIdx++)

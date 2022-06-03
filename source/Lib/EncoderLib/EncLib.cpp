@@ -501,6 +501,10 @@ bool EncLib::encodePrep( bool flush, PelStorage* pcPicYuvOrg, PelStorage* cPicYu
     {
       AQpPreanalyzer::preanalyze( picCurr );
     }
+    if ( getMaskingMode() > 1 )
+    {
+      AQpPreanalyzer::preanalyzeTextureMasking(picCurr);
+    }
     if( m_RCEnableRateControl )
     {
       m_cRateCtrl.initRCGOP( m_iNumPicRcvd );
@@ -643,6 +647,10 @@ bool EncLib::encodePrep( bool flush, PelStorage* pcPicYuvOrg, PelStorage* cPicYu
     if( getUseAdaptiveQP() )
     {
       AQpPreanalyzer::preanalyze( pcPicCurr );
+    }
+    if ( getMaskingMode() > 1 )
+    {
+      AQpPreanalyzer::preanalyzeTextureMasking(pcPicCurr);
     }
   }
 
@@ -809,6 +817,10 @@ bool EncLib::encodePrep( bool flush, PelStorage* pcPicYuvOrg, PelStorage* pcPicY
       {
         AQpPreanalyzer::preanalyze( pcField );
       }
+      if ( getMaskingMode() > 1 )
+      {
+        AQpPreanalyzer::preanalyzeTextureMasking(pcField);
+      }
     }
 
   }
@@ -938,7 +950,7 @@ void EncLib::xGetNewPicBuffer ( std::list<PelUnitBuf*>& rcListPicYuvRecOut, Pict
         rpcPic->M_BUFS(0, PIC_FILTERED_ORIGINAL_INPUT).create(sps.getChromaFormatIdc(), Area(Position(), Size(pps0.getPicWidthInLumaSamples(), pps0.getPicHeightInLumaSamples())));
       }
     }
-    if ( getUseAdaptiveQP() )
+    if ( getUseAdaptiveQP() || getMaskingMode() > 1 )
     {
       const uint32_t iMaxDQPLayer = m_picHeader.getCuQpDeltaSubdivIntra()/2+1;
       rpcPic->aqlayer.resize( iMaxDQPLayer );
@@ -1522,6 +1534,11 @@ void EncLib::xInitPPS(PPS &pps, const SPS &sps)
   bool bUseDQP = (getCuQpDeltaSubdiv() > 0)? true : false;
 
   if((getMaxDeltaQP() != 0 )|| getUseAdaptiveQP())
+  {
+    bUseDQP = true;
+  }
+
+  if (getMaskingMode() > 1)
   {
     bUseDQP = true;
   }

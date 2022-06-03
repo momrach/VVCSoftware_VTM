@@ -167,13 +167,22 @@ int EncModeCtrl::xComputeDQP( const CodingStructure &cs, const Partitioner &part
   Picture* picture    = cs.picture;
   unsigned uiAQDepth  = std::min( partitioner.currSubdiv/2, ( uint32_t ) picture->aqlayer.size() - 1 );
   AQpLayer* pcAQLayer = picture->aqlayer[uiAQDepth];
+  int       iQpOffset = 0;
 
-  double dMaxQScale   = pow( 2.0, m_pcEncCfg->getQPAdaptationRange() / 6.0 );
-  double dAvgAct      = pcAQLayer->getAvgActivity();
-  double dCUAct       = pcAQLayer->getActivity( cs.area.Y().topLeft() );
-  double dNormAct     = ( dMaxQScale*dCUAct + dAvgAct ) / ( dCUAct + dMaxQScale*dAvgAct );
-  double dQpOffset    = log( dNormAct ) / log( 2.0 ) * 6.0;
-  int    iQpOffset    = int( floor( dQpOffset + 0.49999 ) );
+  if (m_pcEncCfg->getMaskingMode() > 1)
+  {
+            iQpOffset   = pcAQLayer->getQPoffset( cs.area.Y().topLeft() );
+    uint8_t block_class = pcAQLayer->getBlockClassification( cs.area.Y().topLeft() );
+  }
+  else
+  {
+    double dMaxQScale   = pow( 2.0, m_pcEncCfg->getQPAdaptationRange() / 6.0 );
+    double dAvgAct      = pcAQLayer->getAvgActivity();
+    double dCUAct       = pcAQLayer->getActivity( cs.area.Y().topLeft() );
+    double dNormAct     = ( dMaxQScale*dCUAct + dAvgAct ) / ( dCUAct + dMaxQScale*dAvgAct );
+    double dQpOffset    = log( dNormAct ) / log( 2.0 ) * 6.0;
+           iQpOffset    = int( floor( dQpOffset + 0.49999 ) );
+  }
   return iQpOffset;
 }
 
@@ -1125,7 +1134,7 @@ void EncModeCtrlMTnoRQT::initCULevel( Partitioner &partitioner, const CodingStru
   int baseQP = cs.baseQP;
   if (!partitioner.isSepTree(cs) || isLuma(partitioner.chType))
   {
-    if (m_pcEncCfg->getUseAdaptiveQP())
+    if (m_pcEncCfg->getUseAdaptiveQP() || m_pcEncCfg->getMaskingMode() > 1)
     {
       baseQP = Clip3(-cs.sps->getQpBDOffset(CHANNEL_TYPE_LUMA), MAX_QP, baseQP + xComputeDQP(cs, partitioner));
     }
