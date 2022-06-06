@@ -56,8 +56,7 @@ private:
   uint32_t                  m_uiAQPartHeight;
   uint32_t                  m_uiNumAQPartInWidth;
   uint32_t                  m_uiNumAQPartInHeight;
-  double                m_dAvgActivity;
-  std::vector<double>   m_acEncAQU;
+  std::vector<int>          m_acEncAQU;
 
 public:
   AQpLayer(int width, int height, uint32_t uiAQPartWidth, uint32_t uiAQPartHeight);
@@ -68,17 +67,13 @@ public:
   uint32_t                   getNumAQPartInWidth()   { return m_uiNumAQPartInWidth;  }
   uint32_t                   getNumAQPartInHeight()  { return m_uiNumAQPartInHeight; }
   uint32_t                   getAQPartStride()       { return m_uiNumAQPartInWidth;  }
-  std::vector<double>&   getQPAdaptationUnit()   { return m_acEncAQU;           }
-  double getActivity( const Position& pos)
+  std::vector<int>&          getQPAdaptationUnit()   { return m_acEncAQU;            }
+  int getActivity( const Position& pos)
   {
     uint32_t uiAQUPosX = pos.x / m_uiAQPartWidth;
     uint32_t uiAQUPosY = pos.y / m_uiAQPartHeight;
     return m_acEncAQU[uiAQUPosY * m_uiNumAQPartInWidth + uiAQUPosX];
   }
-
-  double                 getAvgActivity()        { return m_dAvgActivity;        }
-
-  void                   setAvgActivity( double d )  { m_dAvgActivity = d; }
 };
 
 /// Source picture analyzer class
@@ -88,7 +83,10 @@ protected:
   AQpPreanalyzer() {}
   virtual ~AQpPreanalyzer() {}
 public:
-  static void preanalyze( Picture* picture );
+  static void preanalyze( Picture* picture, const int bitDepth );
+  static double getAveragePictureEnergy( const CPelBuf picOrig, const uint32_t uBitDepth );
+  static void filterAndCalculateAverageEnergies( const Pel *pSrc, const int iSrcStride, double &hpEner, const int height, const int width, const uint32_t uBitDepth );
+  static int  apprI3Log2( const double d );
 };
 
 //! \}

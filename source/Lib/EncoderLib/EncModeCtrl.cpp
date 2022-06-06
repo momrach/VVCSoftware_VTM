@@ -168,13 +168,8 @@ int EncModeCtrl::xComputeDQP( const CodingStructure &cs, const Partitioner &part
   unsigned uiAQDepth  = std::min( partitioner.currSubdiv/2, ( uint32_t ) picture->aqlayer.size() - 1 );
   AQpLayer* pcAQLayer = picture->aqlayer[uiAQDepth];
 
-  double dMaxQScale   = pow( 2.0, m_pcEncCfg->getQPAdaptationRange() / 6.0 );
-  double dAvgAct      = pcAQLayer->getAvgActivity();
-  double dCUAct       = pcAQLayer->getActivity( cs.area.Y().topLeft() );
-  double dNormAct     = ( dMaxQScale*dCUAct + dAvgAct ) / ( dCUAct + dMaxQScale*dAvgAct );
-  double dQpOffset    = log( dNormAct ) / log( 2.0 ) * 6.0;
-  int    iQpOffset    = int( floor( dQpOffset + 0.49999 ) );
-  return iQpOffset;
+  int    dCUAct       = pcAQLayer->getActivity( cs.area.Y().topLeft() );
+  return dCUAct;
 }
 
 

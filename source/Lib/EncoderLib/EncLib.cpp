@@ -499,7 +499,7 @@ bool EncLib::encodePrep( bool flush, PelStorage* pcPicYuvOrg, PelStorage* cPicYu
 
     if( getUseAdaptiveQP() )
     {
-      AQpPreanalyzer::preanalyze( picCurr );
+      AQpPreanalyzer::preanalyze( picCurr, sps->getBitDepth(CHANNEL_TYPE_LUMA) );
     }
     if( m_RCEnableRateControl )
     {
@@ -642,7 +642,7 @@ bool EncLib::encodePrep( bool flush, PelStorage* pcPicYuvOrg, PelStorage* cPicYu
     // compute image characteristics
     if( getUseAdaptiveQP() )
     {
-      AQpPreanalyzer::preanalyze( pcPicCurr );
+      AQpPreanalyzer::preanalyze( pcPicCurr, pSPS->getBitDepth(CHANNEL_TYPE_LUMA) );
     }
   }
 
@@ -807,7 +807,7 @@ bool EncLib::encodePrep( bool flush, PelStorage* pcPicYuvOrg, PelStorage* pcPicY
       // compute image characteristics
       if( getUseAdaptiveQP() )
       {
-        AQpPreanalyzer::preanalyze( pcField );
+        AQpPreanalyzer::preanalyze( pcField, pSPS->getBitDepth(CHANNEL_TYPE_LUMA) );
       }
     }
 
