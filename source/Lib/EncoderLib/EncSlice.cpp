@@ -47,6 +47,15 @@
 
 #include <math.h>
 
+#include "CommonLib/predictSVM.h"
+#include "CommonLib/predictSVM_terminate.h"
+#include <numeric>   // Javi -> Colineas (std::accumulate)
+//#include <cmath>
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
 //! \ingroup EncoderLib
 //! \{
 
@@ -539,7 +548,7 @@ void EncSlice::initEncSlice(Picture* pcPic, const int pocLast, const int pocCurr
  #if ENABLE_QPA
   m_adaptedLumaQP = -1;
 
-  if ((m_pcCfg->getUsePerceptQPA() || m_pcCfg->getSliceChromaOffsetQpPeriodicity() > 0) && !m_pcCfg->getUseRateCtrl() && rpcSlice->getPPS()->getSliceChromaQpFlag() &&
+  if ((m_pcCfg->getUsePerceptQPA() || m_pcCfg->getMaskingMode() > 0 || m_pcCfg->getSliceChromaOffsetQpPeriodicity() > 0) && !m_pcCfg->getUseRateCtrl() && rpcSlice->getPPS()->getSliceChromaQpFlag() &&
       (rpcSlice->isIntra() || (m_pcCfg->getSliceChromaOffsetQpPeriodicity() > 0 && (rpcSlice->getPOC() % m_pcCfg->getSliceChromaOffsetQpPeriodicity()) == 0)))
   {
     m_adaptedLumaQP = applyQPAdaptationChroma(pcPic, rpcSlice, m_pcCfg, qp);
@@ -1287,6 +1296,448 @@ static int applyQPAdaptationSubCtu (CodingStructure &cs, const UnitArea ctuArea,
 
   return adaptedCtuQP;
 }
+
+static int applyQPAdaptationMaskingSubCtu (CodingStructure &cs, const UnitArea ctuArea, const uint32_t ctuAddr, const bool useSharpLumaDQP)
+{
+  const PreCalcValues &pcv = *cs.pcv;
+  const Picture     *pcPic = cs.picture;
+  const int       bitDepth = cs.slice->getSPS()->getBitDepth (CHANNEL_TYPE_LUMA); // overall image bit-depth
+  const int   adaptedCtuQP = pcPic ? pcPic->m_iOffsetCtu[ctuAddr] : cs.slice->getSliceQpBase();
+
+  if (!pcPic || cs.slice->getCuQpDeltaSubdiv() == 0)
+  {
+    return adaptedCtuQP;
+  }
+
+  for (unsigned addr = 0; addr < cs.picture->m_subCtuQP.size(); addr++)
+  {
+    cs.picture->m_subCtuQP[addr] = (int8_t)adaptedCtuQP;
+  }
+  // JAVI QPA COLINEAS -------------
+  // -------------------------------
+  for (unsigned addr = 0; addr < cs.picture->m_subCtuQP_64.size(); addr++)
+  {
+    cs.picture->m_subCtuQP_64[addr] = (double)0;
+  }
+  for (unsigned addr = 0; addr < cs.picture->m_subCtuQP_32.size(); addr++)
+  {
+    cs.picture->m_subCtuQP_32[addr] = (int8_t)0;
+  }
+  for (unsigned addr = 0; addr < cs.picture->m_subCtuQP_16.size(); addr++)
+  {
+    cs.picture->m_subCtuQP_16[addr] = (int8_t)0;
+  }
+  for (unsigned addr = 0; addr < cs.picture->m_subCtuQP_08.size(); addr++)
+  {
+    cs.picture->m_subCtuQP_08[addr] = (int8_t)0;
+  }
+  // -------------------------------
+  if (cs.slice->getSliceQp() < MAX_QP && pcv.widthInCtus > 1)
+  {
+#if SHARP_LUMA_DELTA_QP
+    const int   lumaCtuDQP = useSharpLumaDQP ? lumaDQPOffset ((uint32_t)pcPic->m_uEnerHpCtu[ctuAddr], bitDepth) : 0;
+#endif
+    const unsigned     mts = std::min (cs.sps->getMaxTbSize(), pcv.maxCUWidth);
+    const unsigned mtsLog2 = (unsigned)floorLog2(mts);
+    const unsigned  stride = pcv.maxCUWidth >> mtsLog2;
+    unsigned numAct = 0;    // number of block activities
+    double   sumAct = 0.0; // sum of all block activities
+    double   subAct[16];   // individual block activities
+#if SHARP_LUMA_DELTA_QP
+    uint32_t subMLV[16];   // individual mean luma values
+#endif
+
+    CHECK (mts * 4 < pcv.maxCUWidth || mts * 4 < pcv.maxCUHeight, "max. transform size is too small for given CTU size");
+
+    for (unsigned h = 0; h < (pcv.maxCUHeight >> mtsLog2); h++)
+    {
+      for (unsigned w = 0; w < stride; w++)
+      {
+        const unsigned addr    = w + h * stride;
+        const PosType  x       = ctuArea.lx() + w * mts;
+        const PosType  y       = ctuArea.ly() + h * mts;
+        const CompArea fltArea = clipArea (CompArea (COMPONENT_Y, pcPic->chromaFormat, Area (x > 0 ? x - 1 : 0, y > 0 ? y - 1 : 0, mts + (x > 0 ? 2 : 1), mts + (y > 0 ? 2 : 1))), pcPic->Y());
+        const CPelBuf  picOrig = pcPic->getOrigBuf (fltArea);
+
+        if (x >= pcPic->lwidth() || y >= pcPic->lheight())
+        {
+          continue;
+        }
+        filterAndCalculateAverageEnergies (picOrig.buf,    picOrig.stride, subAct[addr],
+                                           picOrig.height, picOrig.width,  bitDepth);
+        numAct++;
+        sumAct += subAct[addr];
+#if SHARP_LUMA_DELTA_QP
+
+        if (useSharpLumaDQP)
+        {
+          const CompArea subArea = clipArea (CompArea (COMPONENT_Y, pcPic->chromaFormat, Area (x, y, mts, mts)), pcPic->Y());
+
+          subMLV[addr] = pcPic->getOrigBuf (subArea).computeAvg();
+        }
+#endif
+      }
+    }
+    if (sumAct <= 0.0)
+    {
+      return adaptedCtuQP;
+    }
+
+    sumAct = double(numAct) / sumAct; // 1.0 / (average CTU activity)
+
+    for (unsigned h = 0; h < (pcv.maxCUHeight >> mtsLog2); h++)
+    {
+      for (unsigned w = 0; w < stride; w++)
+      {
+        const unsigned addr = w + h * stride;
+
+        if (ctuArea.lx() + w * mts >= pcPic->lwidth() || ctuArea.ly() + h * mts >= pcPic->lheight())
+        {
+          continue;
+        }
+        cs.picture->m_subCtuQP[addr] = (int8_t)Clip3 (0, MAX_QP, adaptedCtuQP + apprI3Log2 (subAct[addr] * sumAct)); // En realidad es adaptedCtuQp - apprI3Log2 (sumaAct / subAct[addr])
+#if SHARP_LUMA_DELTA_QP
+
+        // change adapted QP based on mean sub-CTU luma value (Sharp)
+        if (useSharpLumaDQP)
+        {
+          cs.picture->m_subCtuQP[addr] = (int8_t)Clip3 (0, MAX_QP, (int)cs.picture->m_subCtuQP[addr] - lumaCtuDQP + lumaDQPOffset (subMLV[addr], bitDepth));
+        }
+#endif
+      }
+    }
+
+    // JAVI QPA COLINEAS
+    
+    enum eClass
+    {
+      PLAIN,
+      EDGE,
+      TEXTURE
+    } Blk_Type            = PLAIN;
+
+    const int SlopeList[12][2] = { { -1, 1 }, { -1, 2 }, { -1, 4 }, { 0, 1 }, { 1, 4 },  { 2, 4 },
+                                   { 1, 1 },  { 4, 2 },  { 4, 1 },  { 1, 0 }, { 4, -1 }, { 4, -2 } };
+
+
+
+    unsigned mts_javi_sizes[] = {32, 16, 8};
+
+    for (int ii = 0; ii < sizeof(mts_javi_sizes)/sizeof(mts_javi_sizes[0]); ii++) {
+      unsigned mts_javi = mts_javi_sizes[ii];
+   
+      unsigned mtsLog2_javi = (unsigned) floorLog2(mts_javi);
+      unsigned stride_javi  = pcv.maxCUWidth >> mtsLog2_javi;
+
+      std::vector<std::vector<int>> OriginalPU(mts_javi, std::vector<int>(mts_javi));
+      double                        OriginalPU_2[MAX_CU_SIZE * MAX_CU_SIZE] = { 0 };
+
+      for (unsigned h = 0; h < (pcv.maxCUHeight >> mtsLog2_javi); h++)
+      {
+        for (unsigned w = 0; w < stride_javi; w++)
+        {
+          const unsigned addr_javi = w + h * stride_javi;
+          const unsigned addr_javi_64 = w + h * stride;
+          const PosType  x         = ctuArea.lx() + w * mts_javi;
+          const PosType  y         = ctuArea.ly() + h * mts_javi;
+          const CompArea fltArea =
+            clipArea(CompArea(COMPONENT_Y, pcPic->chromaFormat, Area(x, y, mts_javi, mts_javi)), pcPic->Y());
+          const CPelBuf picOrig = pcPic->getOrigBuf(fltArea);
+
+          const Pel *pSrc       = picOrig.buf;
+          const int  iSrcStride = picOrig.stride;
+
+          uint32_t OriginalPU_idx = 0;
+          for (uint32_t fila = 0; fila < mts_javi; fila++)
+          {
+            for (uint32_t col = 0; col < mts_javi; col++)
+            {
+              OriginalPU[fila][col] = pSrc[OriginalPU_idx++];
+            }
+            OriginalPU_idx += iSrcStride - mts_javi;
+          }
+
+          for (int y2 = 0; y2 < mts_javi; y2++)
+          {
+            for (int x2 = 0; x2 < mts_javi; x2++)
+            {
+              OriginalPU_2[(y2 * mts_javi) + x2] = pSrc[(y2 * iSrcStride) + x2];
+            }
+          }
+
+          // Double PUMDVs[12]{};
+          std::vector<double> PUMDVs(12);
+          for (uint32_t r = 0; r < 12; r++)
+          {
+            int ry   = SlopeList[r][0];
+            int rx   = SlopeList[r][1];
+            int nVar = 0;
+            // UInt ListDy[1024
+            std::vector<int> ListDy(mts_javi * mts_javi);
+            int              ListDy_idx = 0;
+
+            for (int x3 = 1; x3 <= mts_javi; x3++)
+            {
+              for (int y3 = 1; y3 <= mts_javi; y3++)
+              {
+                int dy               = rx * y3 - ry * x3;
+                ListDy[ListDy_idx++] = dy;
+              }
+            }
+            // Sort + Unique
+            std::sort(ListDy.begin(), ListDy.end());
+            auto last = std::unique(ListDy.begin(), ListDy.end());
+            ListDy.erase(last, ListDy.end());
+
+            size_t nCoLines = ListDy.size();
+
+            // Calculo los pixeles pertenecientes a cada colinea con slope r
+            for (int cl = 1; cl <= nCoLines; cl++)
+            {
+              // std::vector<vector<Int>> Line(0, vector<Int>(3)); // row, col, Pixel
+              std::vector<int> Line(0);   // Pixel
+
+              if (rx != 0)
+              {
+                for (int x = 1; x <= mts_javi; x++)
+                {
+                  int y = (ry * x + ListDy[cl - 1]) / rx;
+                  if (!((ry * x + ListDy[cl - 1]) % rx) && y > 0 && y <= mts_javi)
+                  {
+                    // std::vector<Int> Line_tempo = { y, x, OriginalPU[y-1][x-1] };
+                    // Line.push_back(Line_tempo);
+                    Line.push_back(OriginalPU[y - 1][x - 1]);
+                  }
+                }
+              }
+              else
+              {
+                for (int y = 1; y <= mts_javi; y++)
+                {
+                  // std::vector<Int> Line_tempo = { y, cl, OriginalPU[y-1][cl-1] };
+                  // Line.push_back(Line_tempo);
+                  Line.push_back(OriginalPU[y - 1][cl - 1]);
+                }
+              }
+
+              // solo computo la varianza de las lineas con L>=2
+              if (Line.size() >= 2)
+              {
+                // Calculo la varianza de la colinea
+                double MeanLine = std::accumulate(Line.begin(), Line.end(), 0.0) / Line.size();
+                double VarLine  = 0;
+                for (int i = 0; i < Line.size(); i++)
+                {
+                  double rango = pow(Line[i] - MeanLine, 2);
+                  VarLine += rango;
+                }
+                VarLine =
+                  VarLine
+                  / Line
+                      .size();   // En MATLAB, Damian ha usado var(X, 1), donde se normaliza al numero de observaciones.
+
+                PUMDVs[r] = PUMDVs[r] + VarLine;
+                nVar++;
+              }
+            }   // End Colineas
+
+            // Normalizo entre le numero de lineas procesadas
+            if (nVar > 1)
+            {
+              PUMDVs[r] = PUMDVs[r] / nVar;
+            }
+          }
+
+          // Si tamano 4x4, hay 8 orientaciones, no 12, eliminamos las no validas
+          if (mts_javi == 4)
+          {
+            PUMDVs.erase(PUMDVs.begin() + 10);
+            PUMDVs.erase(PUMDVs.begin() + 8);
+            PUMDVs.erase(PUMDVs.begin() + 4);
+            PUMDVs.erase(PUMDVs.begin() + 2);
+          };
+
+          double minCol    = *std::min_element(PUMDVs.begin(), PUMDVs.end());
+          double promedCol = std::accumulate(PUMDVs.begin(), PUMDVs.end(), 0.0) / PUMDVs.size();
+          double varCol    = 0;
+          for (int i = 0; i < PUMDVs.size(); i++)
+          {
+            double rango = pow(PUMDVs[i] - promedCol, 2);
+            varCol += rango;
+          }
+          varCol = varCol
+                   / (PUMDVs.size()
+                      - 1);   // En MATLAB hemos utilizado var(X,0), donde se normaliza al numero de observaciones -1.
+
+          double      SVM_input[3] = { varCol, promedCol, minCol };
+          double      SVM_score[3]{};
+          signed char predClass;
+          predictSVM(mts_javi, SVM_input, &predClass, SVM_score);
+          predictSVM_terminate();
+
+          const int resultado    = predClass;
+          double    block_energy = 0.0;
+          double    TexMask      = 1.0;
+          int       iQpOffset    = 0;
+
+          // DCT-II (MATLAB) using Fast 2D DCT-II Library ------------
+          if (predClass > 0)
+          {   // TEXTURE or EDGE
+
+            double OriginalPU_DCT2[MAX_CU_SIZE * MAX_CU_SIZE] = { 0 };
+
+            memcpy(OriginalPU_DCT2, OriginalPU_2, sizeof(OriginalPU_2));
+
+            EncSlice::dct_2d(OriginalPU_DCT2, mts_javi);
+
+            for (int dxy = 0; dxy < mts_javi * mts_javi; dxy++)
+            {
+              // MATLAB definition of DCT-II (https://stackoverflow.com/questions/37530613/using-fftw3-library-for-dct)
+              OriginalPU_DCT2[dxy] /= mts_javi / 2.0;   // assert(N == M)
+              if (dxy < mts_javi)
+                OriginalPU_DCT2[dxy] /= sqrt(2);
+              if (dxy % mts_javi == 0)
+                OriginalPU_DCT2[dxy] /= sqrt(2);
+            }
+
+            for (int idx = 1; idx < mts_javi * mts_javi; idx++)
+            {
+              block_energy += abs(OriginalPU_DCT2[idx]);
+            }
+
+            // Adaptación para HEVC
+            // block_energy *= 16.0;
+
+            switch (mts_javi)
+            {
+            // case 8:
+            //    block_energy /= 1.0;
+            //    break;
+            case 16: block_energy /= 2.0; break;
+            case 32: block_energy /= 4.0; break;
+            }
+
+            // Texture masking value
+            double MaxTexEnergy, MinTexEnergy, MaxEdgEnergy, MinEdgEnergy, Max_Tex_Elevation, Max_Edg_Elevation;
+            double Max_Tex_Elevation_8 = 1.3, Max_Tex_Elevation_16 = 1.2, Max_Tex_Elevation_32 = 2.2;
+            double Max_Edg_Elevation_8 = 1.2, Max_Edg_Elevation_16 = 1.3, Max_Edg_Elevation_32 = 1.2;
+
+            switch (mts_javi)
+            {
+            case 8:
+              MinTexEnergy = 179;    // P0
+              MaxTexEnergy = 1641;   // P100
+
+              MinEdgEnergy = 95;    // P0
+              MaxEdgEnergy = 339;   // P25
+
+              break;
+            case 16:
+              MinTexEnergy = 607;    // P0
+              MaxTexEnergy = 1675;   // P25
+
+              MinEdgEnergy = 270;    // P0
+              MaxEdgEnergy = 3251;   // P100
+
+              break;
+            case 32:
+              MinTexEnergy = 1872;    // P0
+              MaxTexEnergy = 13555;   // P75
+
+              MinEdgEnergy = 895;    // P0
+              MaxEdgEnergy = 3969;   // P50
+
+              break;
+            }
+
+            switch (mts_javi)
+            {
+            case 8:
+              Max_Tex_Elevation = Max_Tex_Elevation_8;
+              Max_Edg_Elevation = Max_Edg_Elevation_8;
+              break;
+            case 16:
+              Max_Tex_Elevation = Max_Tex_Elevation_16;
+              Max_Edg_Elevation = Max_Edg_Elevation_16;
+              break;
+            case 32:
+              Max_Tex_Elevation = Max_Tex_Elevation_32;
+              Max_Edg_Elevation = Max_Edg_Elevation_32;
+              break;
+            }
+
+            switch (predClass)
+            {
+            case 2:   // TEXTURE
+              TexMask = (Max_Tex_Elevation - 1) * ((block_energy - MinTexEnergy) / (MaxTexEnergy - MinTexEnergy)) + 1;
+              // TexMask = ((Int)round(TexMask * 1000)) / 1000.0;
+              TexMask = Clip3<double>(1.0, Max_Tex_Elevation, TexMask);
+              break;
+            case 1:   // EDGE
+              TexMask = (Max_Edg_Elevation - 1) * ((block_energy - MinEdgEnergy) / (MaxEdgEnergy - MinEdgEnergy)) + 1;
+              // TexMask = ((Int)round(TexMask * 1000)) / 1000.0;
+              TexMask = Clip3<double>(1.0, Max_Edg_Elevation, TexMask);
+              break;
+            }
+
+            if (TexMask > 1.0)
+            {
+              // Double dQpOffset = 8.6359 * log(TexMask) + 0.0233;
+              // Double dQpOffset = 8.6506 * log(TexMask) - 0.0018;
+              double dQpOffset = 6 * log(TexMask) / log(2);
+              iQpOffset        = int(floor(dQpOffset + 0.49999));
+
+              // Guardamos para 64 los cuatro valores de dQpOffset de 32.
+              if (mts_javi == 32) {
+
+                
+                if (addr_javi == 0 || addr_javi == 1 || addr_javi == 4 || addr_javi == 5) {
+                  cs.picture->m_subCtuQP_64[0] += dQpOffset;
+                }
+                else if (addr_javi == 2 || addr_javi == 3 || addr_javi == 6 || addr_javi == 7) {
+                  cs.picture->m_subCtuQP_64[1] += dQpOffset;
+                }
+                else if (addr_javi == 8 || addr_javi == 9 || addr_javi == 12 || addr_javi == 13) {
+                  cs.picture->m_subCtuQP_64[2] += dQpOffset;
+                }
+                else if (addr_javi == 10 || addr_javi == 11 || addr_javi == 14 || addr_javi == 15) {
+                  cs.picture->m_subCtuQP_64[3] += dQpOffset;
+                }
+
+              }
+            }
+          }
+          // -----------------------------------------------
+
+          switch (mts_javi)
+          {
+          case 32: 
+            cs.picture->m_subCtuQP_32[addr_javi] = (int8_t) Clip3(0, MAX_QP, adaptedCtuQP + iQpOffset);
+            break;
+          case 16:
+            cs.picture->m_subCtuQP_16[addr_javi] = (int8_t) Clip3(0, MAX_QP, adaptedCtuQP + iQpOffset);
+            break;
+          case 8:
+            cs.picture->m_subCtuQP_08[addr_javi]  = (int8_t) Clip3(0, MAX_QP, adaptedCtuQP + iQpOffset);
+            break;
+          }
+
+        }   // for (unsigned w = 0; w < stride_javi; w++)
+      }     // for (unsigned h = 0; h < (pcv.maxCUHeight >> mtsLog2_javi); h++)
+    } // for (int ii = 0; ii < sizeof(mts_javi_sizes); ii++)
+
+  }
+
+  // PARA 64
+  for (unsigned addr = 0; addr < cs.picture->m_subCtuQP.size(); addr++)
+  {
+    cs.picture->m_subCtuQP_64[addr] = cs.picture->m_subCtuQP_64[addr] / 4.0;
+    int new_QP_64 = int(floor(cs.picture->m_subCtuQP_64[addr] + 0.49999));
+    cs.picture->m_subCtuQP[addr] = (int8_t) Clip3(0, MAX_QP, adaptedCtuQP + new_QP_64);
+  }
+
+  return adaptedCtuQP;
+}
 #endif // ENABLE_QPA_SUB_CTU
 #endif // ENABLE_QPA
 
@@ -1527,17 +1978,25 @@ void EncSlice::compressSlice( Picture* pcPic, const bool bCompressEntireSlice, c
   }
 
 #if ENABLE_QPA
-  if (m_pcCfg->getUsePerceptQPA() && !m_pcCfg->getUseRateCtrl())
+  if ((m_pcCfg->getUsePerceptQPA() || m_pcCfg->getMaskingMode() > 0) && !m_pcCfg->getUseRateCtrl())
   {
-    if (applyQPAdaptation (pcPic, pcSlice, *cs.pcv, m_pcCfg->getLumaLevelToDeltaQPMapping().mode == LUMALVL_TO_DQP_NUM_MODES,
-                           (m_pcCfg->getBaseQP() >= 38) || (m_pcCfg->getSourceWidth() <= 512 && m_pcCfg->getSourceHeight() <= 320), m_adaptedLumaQP))
-    {
-      m_CABACEstimator->initCtxModels (*pcSlice);
-      pcPic->m_prevQP[0] = pcPic->m_prevQP[1] = pcSlice->getSliceQp();
-      if (pcSlice->getFirstCtuRsAddrInSlice() == 0)
+
+    if (m_pcCfg->getMaskingMode() == 0) {
+      // DEFAULT QPA (CTU or Frame wise level)
+      if (applyQPAdaptation (pcPic, pcSlice, *cs.pcv, m_pcCfg->getLumaLevelToDeltaQPMapping().mode == LUMALVL_TO_DQP_NUM_MODES,
+                             (m_pcCfg->getBaseQP() >= 38) || (m_pcCfg->getSourceWidth() <= 512 && m_pcCfg->getSourceHeight() <= 320), m_adaptedLumaQP))
       {
-        cs.currQP[0] = cs.currQP[1] = pcSlice->getSliceQp(); // cf code above
+        m_CABACEstimator->initCtxModels (*pcSlice);
+        pcPic->m_prevQP[0] = pcPic->m_prevQP[1] = pcSlice->getSliceQp();
+        if (pcSlice->getFirstCtuRsAddrInSlice() == 0)
+        {
+          cs.currQP[0] = cs.currQP[1] = pcSlice->getSliceQp(); // cf code above
+        }
       }
+    }
+    else
+    {
+      // JAVI QPA COLINEAS
     }
   }
 #endif // ENABLE_QPA
@@ -1668,7 +2127,7 @@ void EncSlice::encodeCtus( Picture* pcPic, const bool bCompressEntireSlice, cons
 #endif
   pRdCost     ->setLambda ( pcSlice->getLambdas()[0], pcSlice->getSPS()->getBitDepths() );
 #if WCG_EXT && ER_CHROMA_QP_WCG_PPS && ENABLE_QPA
-  if (!pCfg->getWCGChromaQPControl().isEnabled() && pCfg->getUsePerceptQPA() && !pCfg->getUseRateCtrl())
+  if (!pCfg->getWCGChromaQPControl().isEnabled() && (pCfg->getUsePerceptQPA() || pCfg->getMaskingMode() > 0) && !pCfg->getUseRateCtrl())
   {
     pRdCost->saveUnadjustedLambda();
   }
@@ -1841,12 +2300,21 @@ void EncSlice::encodeCtus( Picture* pcPic, const bool bCompressEntireSlice, cons
       pRateCtrl->setRCQP( estQP );
     }
 #if ENABLE_QPA
-    else if (pCfg->getUsePerceptQPA() && pcSlice->getPPS()->getUseDQP())
+    else if ((pCfg->getUsePerceptQPA() || pCfg->getMaskingMode() > 0) && pcSlice->getPPS()->getUseDQP())
     {
+      int adaptedQP = 0;
 #if ENABLE_QPA_SUB_CTU
-      const int adaptedQP    = applyQPAdaptationSubCtu (cs, ctuArea, ctuRsAddr, m_pcCfg->getLumaLevelToDeltaQPMapping().mode == LUMALVL_TO_DQP_NUM_MODES);
+      if (pCfg->getMaskingMode() == 0) {
+        // Default QPA Sub-CTU level
+        adaptedQP  = applyQPAdaptationSubCtu (cs, ctuArea, ctuRsAddr, m_pcCfg->getLumaLevelToDeltaQPMapping().mode == LUMALVL_TO_DQP_NUM_MODES);
+      }
+      else
+      {
+        // JAVI QPA COLINEAS
+        adaptedQP  = applyQPAdaptationMaskingSubCtu (cs, ctuArea, ctuRsAddr, m_pcCfg->getLumaLevelToDeltaQPMapping().mode == LUMALVL_TO_DQP_NUM_MODES);
+      }
 #else
-      const int adaptedQP    = pcPic->m_iOffsetCtu[ctuRsAddr];
+      adaptedQP    = pcPic->m_iOffsetCtu[ctuRsAddr];
 #endif
       const double newLambda = pcSlice->getLambdas()[0] * pow (2.0, double (adaptedQP - iQPIndex) / 3.0);
       pcPic->m_uEnerHpCtu[ctuRsAddr] = newLambda; // for ALF and SAO
@@ -1953,7 +2421,7 @@ void EncSlice::encodeCtus( Picture* pcPic, const bool bCompressEntireSlice, cons
         pcSlice->isIRAP() ? 0 : pCfg->getLCULevelRC());
     }
 #if ENABLE_QPA && !ENABLE_QPA_SUB_CTU
-    else if (pCfg->getUsePerceptQPA() && pcSlice->getPPS()->getUseDQP())
+    else if ((pCfg->getUsePerceptQPA() || pCfg->getMaskingMode() > 0) && pcSlice->getPPS()->getUseDQP())
     {
 #if RDOQ_CHROMA_LAMBDA
       pTrQuant->setLambdas (oldLambdaArray);
@@ -2123,4 +2591,67 @@ double EncSlice::xGetQPValueAccordingToLambda ( double lambda )
   return 4.2005*log(lambda) + 13.7122;
 }
 
-//! \}
+void EncSlice::dct_coef(int size, double **coef)
+{
+  double factor = M_PI / size;
+
+  int i, j;
+  for (i = 0; i < size; i++)
+  {
+    for (j = 0; j < size; j++)
+    {
+      coef[j][i] = cos((j + 0.5) * i * factor);
+    }
+  }
+}
+
+void EncSlice::dct_2d(double *inbuf, int size)
+{
+  double * input = inbuf;
+  double **coef;
+  double   temp[4096];
+  int      x, y, i, j;
+
+  coef = (double **) malloc(size * sizeof(*coef));
+  assert(coef != NULL);
+  for (i = 0; i < size; i++)
+  {
+    coef[i] = (double *) malloc(size * sizeof(*coef[i]));
+  }
+
+  dct_coef(size, coef);
+
+  for (x = 0; x < size; x++)
+  {
+    for (i = 0; i < size; i++)
+    {
+      double sum = 0;
+      for (j = 0; j < size; j++)
+      {
+        sum += input[x * size + j] * coef[j][i];
+      }
+      temp[x * size + i] = sum;
+    }
+  }
+
+  for (y = 0; y < size; y++)
+  {
+    for (i = 0; i < size; i++)
+    {
+      double sum = 0;
+      for (j = 0; j < size; j++)
+      {
+        sum += temp[j * size + y] * coef[j][i];
+      }
+      input[i * size + y] = sum;
+    }
+  }
+
+  for (i = 0; i < size; i++)
+  {
+    free(coef[i]);
+  }
+  free(coef);
+}
+
+  //! \}

@@ -143,6 +143,11 @@ public:
 
   SliceType getEncCABACTableIdx() const             { return m_encCABACTableIdx;        }
   void    setEncCABACTableIdx (SliceType b)         { m_encCABACTableIdx = b; }
+
+  // JAVI COLINEAS QPA -----------------
+  static void dct_coef( int size, double** coef );
+  static void dct_2d  ( double* inbuf, int size );
+  // -----------------------------------
 private:
   double  xGetQPValueAccordingToLambda ( double lambda );
 };

@@ -748,7 +748,7 @@ void EncCu::xCompressCU( CodingStructure*& tempCS, CodingStructure*& bestCS, Par
 #endif
         (m_pcEncCfg->getSmoothQPReductionEnable()) ||
 #if ENABLE_QPA_SUB_CTU
-        (m_pcEncCfg->getUsePerceptQPA() && !m_pcEncCfg->getUseRateCtrl() && pps.getUseDQP())
+        ((m_pcEncCfg->getUsePerceptQPA() || m_pcEncCfg->getMaskingMode() > 0) && !m_pcEncCfg->getUseRateCtrl() && pps.getUseDQP())
 #else
         false
 #endif
@@ -1075,7 +1075,7 @@ void EncCu::updateLambda(Slice *slice, const int dQP,
   const double oldQP     = (double)slice->getSliceQpBase();
 #if ENABLE_QPA_SUB_CTU
   const double oldLambda =
-    (m_pcEncCfg->getUsePerceptQPA() && !m_pcEncCfg->getUseRateCtrl() && slice->getPPS()->getUseDQP())
+    ((m_pcEncCfg->getUsePerceptQPA() || m_pcEncCfg->getMaskingMode() > 0) && !m_pcEncCfg->getUseRateCtrl() && slice->getPPS()->getUseDQP())
       ? slice->getLambdas()[0]
       : m_pcSliceEncoder->calculateLambda(slice, m_pcSliceEncoder->getGopId(), oldQP, oldQP, qp);
 #else
@@ -1179,7 +1179,7 @@ void EncCu::xCheckModeSplit(CodingStructure *&tempCS, CodingStructure *&bestCS, 
   m_CABACEstimator->getCtx() = SubCtx( Ctx::ModeConsFlag, ctxStartMC );
   if (cost > bestCS->cost + bestCS->costDbOffset
 #if ENABLE_QPA_SUB_CTU
-    || (m_pcEncCfg->getUsePerceptQPA() && !m_pcEncCfg->getUseRateCtrl() && pps.getUseDQP() && (slice.getCuQpDeltaSubdiv() > 0) && (split == CU_HORZ_SPLIT || split == CU_VERT_SPLIT) &&
+    || ((m_pcEncCfg->getUsePerceptQPA() || m_pcEncCfg->getMaskingMode() > 0) && !m_pcEncCfg->getUseRateCtrl() && pps.getUseDQP() && (slice.getCuQpDeltaSubdiv() > 0) && (split == CU_HORZ_SPLIT || split == CU_VERT_SPLIT) &&
         (currDepth == 0)) // force quad-split or no split at CTU level
 #endif
     )

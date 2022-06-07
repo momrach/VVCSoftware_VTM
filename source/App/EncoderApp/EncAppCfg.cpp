@@ -3091,7 +3091,9 @@ bool EncAppCfg::parseCfg( int argc, char* argv[] )
  #if WCG_EXT && ER_CHROMA_QP_WCG_PPS
       && (!m_wcgChromaQpControl.enabled)
  #endif
-      && ((1 << (m_log2MaxTbSize + 1)) == m_uiCTUSize) && (m_sourceWidth > 512 || m_sourceHeight > 320))
+      && ((1 << (m_log2MaxTbSize + 1)) == m_uiCTUSize) && (m_sourceWidth > 512 || m_sourceHeight > 320)
+      && (m_MaskingMode == 0))
+      
   {
     m_cuQpDeltaSubdiv = 2;
   }
@@ -3109,7 +3111,7 @@ bool EncAppCfg::parseCfg( int argc, char* argv[] )
     m_uiCTUSize = m_uiMaxCUWidth;
     if( ( 1u << m_log2MaxTbSize         ) > m_uiCTUSize ) m_log2MaxTbSize--;
   }
-#endif
+#endif // ENABLE_QPA_SUB_CTU
 #endif // ENABLE_QPA
 
 

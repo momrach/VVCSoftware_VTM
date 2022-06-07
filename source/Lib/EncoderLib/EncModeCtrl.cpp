@@ -167,22 +167,13 @@ int EncModeCtrl::xComputeDQP( const CodingStructure &cs, const Partitioner &part
   Picture* picture    = cs.picture;
   unsigned uiAQDepth  = std::min( partitioner.currSubdiv/2, ( uint32_t ) picture->aqlayer.size() - 1 );
   AQpLayer* pcAQLayer = picture->aqlayer[uiAQDepth];
-  int       iQpOffset = 0;
 
-  if (m_pcEncCfg->getMaskingMode() > 1)
-  {
-            iQpOffset   = pcAQLayer->getQPoffset( cs.area.Y().topLeft() );
-    uint8_t block_class = pcAQLayer->getBlockClassification( cs.area.Y().topLeft() );
-  }
-  else
-  {
-    double dMaxQScale   = pow( 2.0, m_pcEncCfg->getQPAdaptationRange() / 6.0 );
-    double dAvgAct      = pcAQLayer->getAvgActivity();
-    double dCUAct       = pcAQLayer->getActivity( cs.area.Y().topLeft() );
-    double dNormAct     = ( dMaxQScale*dCUAct + dAvgAct ) / ( dCUAct + dMaxQScale*dAvgAct );
-    double dQpOffset    = log( dNormAct ) / log( 2.0 ) * 6.0;
-           iQpOffset    = int( floor( dQpOffset + 0.49999 ) );
-  }
+  double dMaxQScale   = pow( 2.0, m_pcEncCfg->getQPAdaptationRange() / 6.0 );
+  double dAvgAct      = pcAQLayer->getAvgActivity();
+  double dCUAct       = pcAQLayer->getActivity( cs.area.Y().topLeft() );
+  double dNormAct     = ( dMaxQScale*dCUAct + dAvgAct ) / ( dCUAct + dMaxQScale*dAvgAct );
+  double dQpOffset    = log( dNormAct ) / log( 2.0 ) * 6.0;
+  int    iQpOffset    = int( floor( dQpOffset + 0.49999 ) );
   return iQpOffset;
 }
 
@@ -1134,12 +1125,12 @@ void EncModeCtrlMTnoRQT::initCULevel( Partitioner &partitioner, const CodingStru
   int baseQP = cs.baseQP;
   if (!partitioner.isSepTree(cs) || isLuma(partitioner.chType))
   {
-    if (m_pcEncCfg->getUseAdaptiveQP() || m_pcEncCfg->getMaskingMode() > 1)
+    if (m_pcEncCfg->getUseAdaptiveQP())
     {
       baseQP = Clip3(-cs.sps->getQpBDOffset(CHANNEL_TYPE_LUMA), MAX_QP, baseQP + xComputeDQP(cs, partitioner));
     }
 #if ENABLE_QPA_SUB_CTU
-    else if (m_pcEncCfg->getUsePerceptQPA() && !m_pcEncCfg->getUseRateCtrl() && cs.pps->getUseDQP() && cs.slice->getCuQpDeltaSubdiv() > 0)
+    else if ((m_pcEncCfg->getUsePerceptQPA() || m_pcEncCfg->getMaskingMode() > 0) && !m_pcEncCfg->getUseRateCtrl() && cs.pps->getUseDQP() && cs.slice->getCuQpDeltaSubdiv() > 0)
     {
       const PreCalcValues &pcv = *cs.pcv;
 
@@ -1149,7 +1140,64 @@ void EncModeCtrlMTnoRQT::initCULevel( Partitioner &partitioner, const CodingStru
         const unsigned mtsLog2 = (unsigned)floorLog2(std::min (cs.sps->getMaxTbSize(), pcv.maxCUWidth));
         const unsigned  stride = pcv.maxCUWidth >> mtsLog2;
 
-        baseQP = cs.picture->m_subCtuQP[((pos.x & pcv.maxCUWidthMask) >> mtsLog2) + stride * ((pos.y & pcv.maxCUHeightMask) >> mtsLog2)];
+        if (m_pcEncCfg->getMaskingMode() == 0) {
+          // Default QPA
+          baseQP = cs.picture->m_subCtuQP[((pos.x & pcv.maxCUWidthMask) >> mtsLog2) + stride * ((pos.y & pcv.maxCUHeightMask) >> mtsLog2)];
+        }
+        else
+        {
+          // JAVI QPA COLINEAS
+          const Position &realPos  = partitioner.currArea().lumaPos();
+          const int       max_size = std::max(partitioner.currArea().lwidth(), partitioner.currArea().lheight());
+          const int       min_size = std::min(partitioner.currArea().lwidth(), partitioner.currArea().lheight());
+
+          if (min_size > 32 || max_size > 32)
+          {   //|| (max_size != min_size)) {
+            baseQP = cs.picture->m_subCtuQP[((pos.x & pcv.maxCUWidthMask) >> mtsLog2)
+                                            + stride * ((pos.y & pcv.maxCUHeightMask) >> mtsLog2)];
+          }
+          else
+          {
+            int laposicion = -1;
+            int stride_mod = -1;
+            switch (max_size)
+            {
+            case 32:
+              stride_mod = pcv.maxCUWidth >> (mtsLog2 - 1);
+              laposicion = ((realPos.x & pcv.maxCUWidthMask) >> (mtsLog2 - 1))
+                           + stride_mod * ((realPos.y & pcv.maxCUHeightMask) >> (mtsLog2 - 1));
+              baseQP = cs.picture->m_subCtuQP_32[laposicion];
+              break;
+            case 16:
+              stride_mod = pcv.maxCUWidth >> (mtsLog2 - 2);
+              laposicion = ((realPos.x & pcv.maxCUWidthMask) >> (mtsLog2 - 2))
+                           + stride_mod * ((realPos.y & pcv.maxCUHeightMask) >> (mtsLog2 - 2));
+              baseQP = cs.picture->m_subCtuQP_16[laposicion];
+              break;
+            case 8:
+              stride_mod = pcv.maxCUWidth >> (mtsLog2 - 3);
+              laposicion = ((realPos.x & pcv.maxCUWidthMask) >> (mtsLog2 - 3))
+                           + stride_mod * ((realPos.y & pcv.maxCUHeightMask) >> (mtsLog2 - 3));
+              baseQP = cs.picture->m_subCtuQP_08[laposicion];
+              break;
+            default:
+              // laposicion = ((pos.x & pcv.maxCUWidthMask) >> mtsLog2) + stride * ((pos.y & pcv.maxCUHeightMask) >>
+              // mtsLog2);
+              baseQP = cs.picture->m_subCtuQP[((pos.x & pcv.maxCUWidthMask) >> mtsLog2)
+                                              + stride * ((pos.y & pcv.maxCUHeightMask) >> mtsLog2)];
+              break;
+            }
+            /*
+            FILE *pFile;
+            pFile = fopen("myfile.txt", "a");
+            if (pFile)
+            {
+              fprintf(pFile, "%d\t%d\t%d\t%d\t%d\t%d\n", max_size, min_size, realPos.x, realPos.y, laposicion, baseQP);
+              fclose(pFile);
+            }
+            */
+          }
+        }
       }
     }
 #endif

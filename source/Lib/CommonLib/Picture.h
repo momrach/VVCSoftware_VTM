@@ -282,6 +282,13 @@ public:
   std::vector<Pel>        m_iOffsetCtu;                         ///< CTU-wise DC offset (later QP index offset) of luma input
  #if ENABLE_QPA_SUB_CTU
   std::vector<int8_t>     m_subCtuQP;                           ///< sub-CTU-wise adapted QPs for delta-QP depth of 1 or more
+  // JAVI QPA COLINEAS -------------
+  std::vector<double>     m_subCtuQP_64;                        ///< sub-CTU-wise adapted QPs for delta-QP depth of 1
+  std::vector<int8_t>     m_subCtuQP_32;                        ///< sub-CTU-wise adapted QPs for delta-QP depth of 2
+  std::vector<int8_t>     m_subCtuQP_16;                        ///< sub-CTU-wise adapted QPs for delta-QP depth of 3
+  std::vector<int8_t>     m_subCtuQP_08;                        ///< sub-CTU-wise adapted QPs for delta-QP depth of 4
+  std::vector<int8_t>     m_subCtuQP_04;                        ///< sub-CTU-wise adapted QPs for delta-QP depth of 5
+  // -------------------------------
  #endif
 #endif
 

@@ -501,10 +501,6 @@ bool EncLib::encodePrep( bool flush, PelStorage* pcPicYuvOrg, PelStorage* cPicYu
     {
       AQpPreanalyzer::preanalyze( picCurr );
     }
-    if ( getMaskingMode() > 1 )
-    {
-      AQpPreanalyzer::preanalyzeTextureMasking(picCurr);
-    }
     if( m_RCEnableRateControl )
     {
       m_cRateCtrl.initRCGOP( m_iNumPicRcvd );
@@ -647,10 +643,6 @@ bool EncLib::encodePrep( bool flush, PelStorage* pcPicYuvOrg, PelStorage* cPicYu
     if( getUseAdaptiveQP() )
     {
       AQpPreanalyzer::preanalyze( pcPicCurr );
-    }
-    if ( getMaskingMode() > 1 )
-    {
-      AQpPreanalyzer::preanalyzeTextureMasking(pcPicCurr);
     }
   }
 
@@ -817,10 +809,6 @@ bool EncLib::encodePrep( bool flush, PelStorage* pcPicYuvOrg, PelStorage* pcPicY
       {
         AQpPreanalyzer::preanalyze( pcField );
       }
-      if ( getMaskingMode() > 1 )
-      {
-        AQpPreanalyzer::preanalyzeTextureMasking(pcField);
-      }
     }
 
   }
@@ -950,7 +938,7 @@ void EncLib::xGetNewPicBuffer ( std::list<PelUnitBuf*>& rcListPicYuvRecOut, Pict
         rpcPic->M_BUFS(0, PIC_FILTERED_ORIGINAL_INPUT).create(sps.getChromaFormatIdc(), Area(Position(), Size(pps0.getPicWidthInLumaSamples(), pps0.getPicHeightInLumaSamples())));
       }
     }
-    if ( getUseAdaptiveQP() || getMaskingMode() > 1 )
+    if ( getUseAdaptiveQP() )
     {
       const uint32_t iMaxDQPLayer = m_picHeader.getCuQpDeltaSubdivIntra()/2+1;
       rpcPic->aqlayer.resize( iMaxDQPLayer );
@@ -1538,11 +1526,6 @@ void EncLib::xInitPPS(PPS &pps, const SPS &sps)
     bUseDQP = true;
   }
 
-  if (getMaskingMode() > 1)
-  {
-    bUseDQP = true;
-  }
-
 #if SHARP_LUMA_DELTA_QP
   if ( getLumaLevelToDeltaQPMapping().isEnabled() )
   {
@@ -1554,7 +1537,7 @@ void EncLib::xInitPPS(PPS &pps, const SPS &sps)
     bUseDQP = true;
   }
 #if ENABLE_QPA
-  if (getUsePerceptQPA() && !bUseDQP)
+  if ((getUsePerceptQPA() || getMaskingMode() > 0) && !bUseDQP)
   {
     CHECK( m_cuQpDeltaSubdiv != 0, "max. delta-QP subdiv must be zero!" );
     bUseDQP = (getBaseQP() < 38) && (getSourceWidth() > 512 || getSourceHeight() > 320);
@@ -1681,7 +1664,7 @@ void EncLib::xInitPPS(PPS &pps, const SPS &sps)
     }
   }
  #if ENABLE_QPA
-  if ((getUsePerceptQPA() || getSliceChromaOffsetQpPeriodicity() > 0) && (getChromaFormatIdc() != CHROMA_400))
+  if ((getUsePerceptQPA() || getMaskingMode() > 0 || getSliceChromaOffsetQpPeriodicity() > 0) && (getChromaFormatIdc() != CHROMA_400))
   {
     bChromaDeltaQPEnabled = true;
   }
@@ -1895,7 +1878,7 @@ void EncLib::xInitPicHeader(PicHeader &picHeader, const SPS &sps, const PPS &pps
     bUseDQP = true;
   }
 #if ENABLE_QPA
-  if( getUsePerceptQPA() && !bUseDQP )
+  if ((getUsePerceptQPA() || getMaskingMode() > 0) && !bUseDQP)
   {
     CHECK( m_cuQpDeltaSubdiv != 0, "max. delta-QP subdiv must be zero!" );
     bUseDQP = (getBaseQP() < 38) && (getSourceWidth() > 512 || getSourceHeight() > 320);

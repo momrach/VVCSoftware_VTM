@@ -3149,6 +3149,18 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
       const PreCalcValues &pcv = *pcPic->cs->pcv;
       const unsigned   mtsLog2 = (unsigned)floorLog2(std::min (pcPic->cs->sps->getMaxTbSize(), pcv.maxCUWidth));
       pcPic->m_subCtuQP.resize ((pcv.maxCUWidth >> mtsLog2) * (pcv.maxCUHeight >> mtsLog2));
+      // JAVI QPA COLINEAS --------------
+      const unsigned mtsLog2_64 = (unsigned)floorLog2(64);
+      pcPic->m_subCtuQP_64.resize ((pcv.maxCUWidth >> mtsLog2_64) * (pcv.maxCUHeight >> mtsLog2_64));
+      const unsigned mtsLog2_32 = (unsigned)floorLog2(32);
+      pcPic->m_subCtuQP_32.resize ((pcv.maxCUWidth >> mtsLog2_32) * (pcv.maxCUHeight >> mtsLog2_32));
+      const unsigned mtsLog2_16 = (unsigned)floorLog2(16);
+      pcPic->m_subCtuQP_16.resize ((pcv.maxCUWidth >> mtsLog2_16) * (pcv.maxCUHeight >> mtsLog2_16));
+      const unsigned mtsLog2_08 = (unsigned)floorLog2(8);
+      pcPic->m_subCtuQP_08.resize ((pcv.maxCUWidth >> mtsLog2_08) * (pcv.maxCUHeight >> mtsLog2_08));
+      const unsigned mtsLog2_04 = (unsigned)floorLog2(4);
+      pcPic->m_subCtuQP_04.resize ((pcv.maxCUWidth >> mtsLog2_04) * (pcv.maxCUHeight >> mtsLog2_04));
+      // --------------------------------
     }
 #endif
 #endif
@@ -3173,7 +3185,7 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
 
     pcPic->cs->slice = pcSlice; // please keep this
 #if ENABLE_QPA
-    if (pcSlice->getPPS()->getSliceChromaQpFlag() && CS::isDualITree (*pcSlice->getPic()->cs) && !m_pcCfg->getUsePerceptQPA() && (m_pcCfg->getSliceChromaOffsetQpPeriodicity() == 0))
+    if (pcSlice->getPPS()->getSliceChromaQpFlag() && CS::isDualITree (*pcSlice->getPic()->cs) && !m_pcCfg->getUsePerceptQPA() && (m_pcCfg->getMaskingMode() == 0) && (m_pcCfg->getSliceChromaOffsetQpPeriodicity() == 0))
 #else
     if (pcSlice->getPPS()->getSliceChromaQpFlag() && CS::isDualITree (*pcSlice->getPic()->cs))
 #endif
@@ -3502,7 +3514,7 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
         m_pcSAO->initCABACEstimator( m_pcEncLib->getCABACEncoder(), m_pcEncLib->getCtxCache(), pcSlice );
         m_pcSAO->SAOProcess( cs, sliceEnabled, pcSlice->getLambdas(),
 #if ENABLE_QPA
-                             (m_pcCfg->getUsePerceptQPA() && !m_pcCfg->getUseRateCtrl() && pcSlice->getPPS()->getUseDQP() ? m_pcEncLib->getRdCost ()->getChromaWeight() : 0.0),
+                             ((m_pcCfg->getUsePerceptQPA() || m_pcCfg->getMaskingMode() > 0) && !m_pcCfg->getUseRateCtrl() && pcSlice->getPPS()->getUseDQP() ? m_pcEncLib->getRdCost ()->getChromaWeight() : 0.0),
 #endif
                              m_pcCfg->getTestSAODisableAtPictureLevel(), m_pcCfg->getSaoEncodingRate(), m_pcCfg->getSaoEncodingRateChroma(), m_pcCfg->getSaoCtuBoundary(), m_pcCfg->getSaoGreedyMergeEnc(), m_pcCfg->getSaoTrueOrg() );
         //assign SAO slice header
@@ -3534,7 +3546,7 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
         m_pcALF->initCABACEstimator(m_pcEncLib->getCABACEncoder(), m_pcEncLib->getCtxCache(), pcSlice, m_pcEncLib->getApsMap());
         m_pcALF->ALFProcess(cs, pcSlice->getLambdas()
 #if ENABLE_QPA
-          , (m_pcCfg->getUsePerceptQPA() && !m_pcCfg->getUseRateCtrl() && pcSlice->getPPS()->getUseDQP() ? m_pcEncLib->getRdCost()->getChromaWeight() : 0.0)
+          , ((m_pcCfg->getUsePerceptQPA() || m_pcCfg->getMaskingMode() > 0) && !m_pcCfg->getUseRateCtrl() && pcSlice->getPPS()->getUseDQP() ? m_pcEncLib->getRdCost()->getChromaWeight() : 0.0)
 #endif
           , pcPic, uiNumSliceSegments
         );
@@ -3591,7 +3603,7 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
       pcSlice->setSliceQpBase( pcSlice->getSliceQp() );
 
 #if ENABLE_QPA
-      if (m_pcCfg->getUsePerceptQPA() && !m_pcCfg->getUseRateCtrl() && pcSlice->getPPS()->getUseDQP())
+      if ((m_pcCfg->getUsePerceptQPA() || m_pcCfg->getMaskingMode() > 0) && !m_pcCfg->getUseRateCtrl() && pcSlice->getPPS()->getUseDQP())
       {
         const double picLambda = pcSlice->getLambdas()[0];
 

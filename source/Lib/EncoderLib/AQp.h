@@ -56,10 +56,8 @@ private:
   uint32_t                  m_uiAQPartHeight;
   uint32_t                  m_uiNumAQPartInWidth;
   uint32_t                  m_uiNumAQPartInHeight;
-  double                    m_dAvgActivity;
-  std::vector<double>       m_acEncAQU;
-  std::vector<int>          m_dQPoffset;
-  std::vector<uint8_t>      m_dBlockClassification;
+  double                m_dAvgActivity;
+  std::vector<double>   m_acEncAQU;
 
 public:
   AQpLayer(int width, int height, uint32_t uiAQPartWidth, uint32_t uiAQPartHeight);
@@ -70,26 +68,12 @@ public:
   uint32_t                   getNumAQPartInWidth()   { return m_uiNumAQPartInWidth;  }
   uint32_t                   getNumAQPartInHeight()  { return m_uiNumAQPartInHeight; }
   uint32_t                   getAQPartStride()       { return m_uiNumAQPartInWidth;  }
-  std::vector<double>&       getQPAdaptationUnit()   { return m_acEncAQU;            }
-  std::vector<int>&          getQPOffsetUnit()            { return m_dQPoffset;             }
-  std::vector<uint8_t>&      getBlockClassificationUnit() { return m_dBlockClassification; }
+  std::vector<double>&   getQPAdaptationUnit()   { return m_acEncAQU;           }
   double getActivity( const Position& pos)
   {
     uint32_t uiAQUPosX = pos.x / m_uiAQPartWidth;
     uint32_t uiAQUPosY = pos.y / m_uiAQPartHeight;
     return m_acEncAQU[uiAQUPosY * m_uiNumAQPartInWidth + uiAQUPosX];
-  }
-  int getQPoffset( const Position& pos)
-  {
-    uint32_t uiAQUPosX = pos.x / m_uiAQPartWidth;
-    uint32_t uiAQUPosY = pos.y / m_uiAQPartHeight;
-    return m_dQPoffset[uiAQUPosY * m_uiNumAQPartInWidth + uiAQUPosX];
-  }
-  uint8_t getBlockClassification(const Position &pos)
-  {
-    uint32_t uiAQUPosX = pos.x / m_uiAQPartWidth;
-    uint32_t uiAQUPosY = pos.y / m_uiAQPartHeight;
-    return m_dBlockClassification[uiAQUPosY * m_uiNumAQPartInWidth + uiAQUPosX];
   }
 
   double                 getAvgActivity()        { return m_dAvgActivity;        }
@@ -105,9 +89,6 @@ protected:
   virtual ~AQpPreanalyzer() {}
 public:
   static void preanalyze( Picture* picture );
-  static void preanalyzeTextureMasking( Picture *picture );
-  static void dct_coef(int size, double **coef);
-  static void dct_2d(double *inbuf, int size);
 };
 
 //! \}
