@@ -1201,6 +1201,26 @@ static bool applyQPAdaptation (Picture* const pcPic,       Slice* const pcSlice,
   return sliceQPModified;
 }
 
+static void applyQPAdaptationMasking (Picture* const pcPic, Slice* const pcSlice)
+{
+  const int  bitDepth    = pcSlice->getSPS()->getBitDepth (CHANNEL_TYPE_LUMA);
+  const int  iQPIndex    = pcSlice->getSliceQp(); // initial QP index for current slice, used in following loops
+  bool   sliceQPModified = false;
+  uint32_t   meanLuma    = MAX_UINT;
+  double     hpEnerAvg   = 0.0;
+
+  for (uint32_t ctuIdx = 0; ctuIdx < pcSlice->getNumCtuInSlice(); ctuIdx++)
+  {
+    uint32_t ctuRsAddr = pcSlice->getCtuAddrInSlice( ctuIdx );
+
+    int iQPAdapt = iQPIndex;
+
+    pcPic->m_iOffsetCtu[ctuRsAddr] = (Pel)iQPAdapt; // adapted QPs
+
+  } // end iteration over all CTUs in current slice
+
+}
+
 #if ENABLE_QPA_SUB_CTU
 static int applyQPAdaptationSubCtu (CodingStructure &cs, const UnitArea ctuArea, const uint32_t ctuAddr, const bool useSharpLumaDQP)
 {
@@ -1302,7 +1322,8 @@ static int applyQPAdaptationMaskingSubCtu (CodingStructure &cs, const UnitArea c
   const PreCalcValues &pcv = *cs.pcv;
   const Picture     *pcPic = cs.picture;
   const int       bitDepth = cs.slice->getSPS()->getBitDepth (CHANNEL_TYPE_LUMA); // overall image bit-depth
-  const int   adaptedCtuQP = pcPic ? pcPic->m_iOffsetCtu[ctuAddr] : cs.slice->getSliceQpBase();
+  //const int   adaptedCtuQP = pcPic ? pcPic->m_iOffsetCtu[ctuAddr] : cs.slice->getSliceQpBase();
+  const int   adaptedCtuQP = cs.slice->getSliceQpBase();
 
   if (!pcPic || cs.slice->getCuQpDeltaSubdiv() == 0)
   {
@@ -1577,7 +1598,6 @@ static int applyQPAdaptationMaskingSubCtu (CodingStructure &cs, const UnitArea c
           predictSVM(mts_javi, SVM_input, &predClass, SVM_score);
           predictSVM_terminate();
 
-          //const int resultado    = predClass;
           double    block_energy = 0.0;
           double    TexMask      = 1.0;
           int       iQpOffset    = 0;
@@ -1672,20 +1692,16 @@ static int applyQPAdaptationMaskingSubCtu (CodingStructure &cs, const UnitArea c
             {
             case 2:   // TEXTURE
               TexMask = (Max_Tex_Elevation - 1) * ((block_energy - MinTexEnergy) / (MaxTexEnergy - MinTexEnergy)) + 1;
-              // TexMask = ((Int)round(TexMask * 1000)) / 1000.0;
               TexMask = Clip3<double>(1.0, Max_Tex_Elevation, TexMask);
               break;
             case 1:   // EDGE
               TexMask = (Max_Edg_Elevation - 1) * ((block_energy - MinEdgEnergy) / (MaxEdgEnergy - MinEdgEnergy)) + 1;
-              // TexMask = ((Int)round(TexMask * 1000)) / 1000.0;
               TexMask = Clip3<double>(1.0, Max_Edg_Elevation, TexMask);
               break;
             }
 
             if (TexMask > 1.0)
             {
-              // Double dQpOffset = 8.6359 * log(TexMask) + 0.0233;
-              // Double dQpOffset = 8.6506 * log(TexMask) - 0.0018;
               double dQpOffset = 6 * log(TexMask) / log(2);
               iQpOffset        = int(floor(dQpOffset + 0.49999));
 
@@ -1731,12 +1747,14 @@ static int applyQPAdaptationMaskingSubCtu (CodingStructure &cs, const UnitArea c
   }
 
   // PARA 64
+  /*
   for (unsigned addr = 0; addr < cs.picture->m_subCtuQP.size(); addr++)
   {
     cs.picture->m_subCtuQP_64[addr] = cs.picture->m_subCtuQP_64[addr] / 4.0;
     int new_QP_64 = int(floor(cs.picture->m_subCtuQP_64[addr] + 0.49999));
     cs.picture->m_subCtuQP[addr] = (int8_t) Clip3(0, MAX_QP, adaptedCtuQP + new_QP_64);
   }
+  */
 
   return adaptedCtuQP;
 }
@@ -1999,6 +2017,8 @@ void EncSlice::compressSlice( Picture* pcPic, const bool bCompressEntireSlice, c
     else
     {
       // JAVI QPA COLINEAS
+      // DEFAULT QPA (CTU or Frame wise level)
+      applyQPAdaptationMasking (pcPic, pcSlice);
     }
   }
 #endif // ENABLE_QPA
