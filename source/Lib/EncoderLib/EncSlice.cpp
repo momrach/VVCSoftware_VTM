@@ -1409,12 +1409,14 @@ static int applyQPAdaptationMaskingSubCtu (CodingStructure &cs, const UnitArea c
 
     // JAVI QPA COLINEAS
     
+    /*
     enum eClass
     {
       PLAIN,
       EDGE,
       TEXTURE
     } Blk_Type            = PLAIN;
+    */
 
     const int SlopeList[12][2] = { { -1, 1 }, { -1, 2 }, { -1, 4 }, { 0, 1 }, { 1, 4 },  { 2, 4 },
                                    { 1, 1 },  { 4, 2 },  { 4, 1 },  { 1, 0 }, { 4, -1 }, { 4, -2 } };
@@ -1437,7 +1439,7 @@ static int applyQPAdaptationMaskingSubCtu (CodingStructure &cs, const UnitArea c
         for (unsigned w = 0; w < stride_javi; w++)
         {
           const unsigned addr_javi = w + h * stride_javi;
-          const unsigned addr_javi_64 = w + h * stride;
+          //const unsigned addr_javi_64 = w + h * stride;
           const PosType  x         = ctuArea.lx() + w * mts_javi;
           const PosType  y         = ctuArea.ly() + h * mts_javi;
           const CompArea fltArea =
@@ -1575,7 +1577,7 @@ static int applyQPAdaptationMaskingSubCtu (CodingStructure &cs, const UnitArea c
           predictSVM(mts_javi, SVM_input, &predClass, SVM_score);
           predictSVM_terminate();
 
-          const int resultado    = predClass;
+          //const int resultado    = predClass;
           double    block_energy = 0.0;
           double    TexMask      = 1.0;
           int       iQpOffset    = 0;
@@ -1618,7 +1620,7 @@ static int applyQPAdaptationMaskingSubCtu (CodingStructure &cs, const UnitArea c
             }
 
             // Texture masking value
-            double MaxTexEnergy, MinTexEnergy, MaxEdgEnergy, MinEdgEnergy, Max_Tex_Elevation, Max_Edg_Elevation;
+            double MaxTexEnergy = 0, MinTexEnergy = 0, MaxEdgEnergy = 0, MinEdgEnergy = 0, Max_Tex_Elevation = 1, Max_Edg_Elevation = 1;
             double Max_Tex_Elevation_8 = 1.3, Max_Tex_Elevation_16 = 1.2, Max_Tex_Elevation_32 = 2.2;
             double Max_Edg_Elevation_8 = 1.2, Max_Edg_Elevation_16 = 1.3, Max_Edg_Elevation_32 = 1.2;
 
