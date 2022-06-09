@@ -1203,11 +1203,7 @@ static bool applyQPAdaptation (Picture* const pcPic,       Slice* const pcSlice,
 
 static void applyQPAdaptationMasking (Picture* const pcPic, Slice* const pcSlice)
 {
-  const int  bitDepth    = pcSlice->getSPS()->getBitDepth (CHANNEL_TYPE_LUMA);
   const int  iQPIndex    = pcSlice->getSliceQp(); // initial QP index for current slice, used in following loops
-  bool   sliceQPModified = false;
-  uint32_t   meanLuma    = MAX_UINT;
-  double     hpEnerAvg   = 0.0;
 
   for (uint32_t ctuIdx = 0; ctuIdx < pcSlice->getNumCtuInSlice(); ctuIdx++)
   {
@@ -1321,9 +1317,8 @@ static int applyQPAdaptationMaskingSubCtu (CodingStructure &cs, const UnitArea c
 {
   const PreCalcValues &pcv = *cs.pcv;
   const Picture     *pcPic = cs.picture;
-  const int       bitDepth = cs.slice->getSPS()->getBitDepth (CHANNEL_TYPE_LUMA); // overall image bit-depth
-  //const int   adaptedCtuQP = pcPic ? pcPic->m_iOffsetCtu[ctuAddr] : cs.slice->getSliceQpBase();
-  const int   adaptedCtuQP = cs.slice->getSliceQpBase();
+  //const int       bitDepth = cs.slice->getSPS()->getBitDepth (CHANNEL_TYPE_LUMA); // overall image bit-depth
+  const int   adaptedCtuQP = pcPic ? pcPic->m_iOffsetCtu[ctuAddr] : cs.slice->getSliceQpBase();
 
   if (!pcPic || cs.slice->getCuQpDeltaSubdiv() == 0)
   {
@@ -1355,6 +1350,7 @@ static int applyQPAdaptationMaskingSubCtu (CodingStructure &cs, const UnitArea c
   // -------------------------------
   if (cs.slice->getSliceQp() < MAX_QP && pcv.widthInCtus > 1)
   {
+    /*
 #if SHARP_LUMA_DELTA_QP
     const int   lumaCtuDQP = useSharpLumaDQP ? lumaDQPOffset ((uint32_t)pcPic->m_uEnerHpCtu[ctuAddr], bitDepth) : 0;
 #endif
@@ -1364,10 +1360,11 @@ static int applyQPAdaptationMaskingSubCtu (CodingStructure &cs, const UnitArea c
     unsigned numAct = 0;    // number of block activities
     double   sumAct = 0.0; // sum of all block activities
     double   subAct[16];   // individual block activities
+
 #if SHARP_LUMA_DELTA_QP
     uint32_t subMLV[16];   // individual mean luma values
 #endif
-
+    
     CHECK (mts * 4 < pcv.maxCUWidth || mts * 4 < pcv.maxCUHeight, "max. transform size is too small for given CTU size");
 
     for (unsigned h = 0; h < (pcv.maxCUHeight >> mtsLog2); h++)
@@ -1427,6 +1424,7 @@ static int applyQPAdaptationMaskingSubCtu (CodingStructure &cs, const UnitArea c
 #endif
       }
     }
+    */
 
     // JAVI QPA COLINEAS
     
