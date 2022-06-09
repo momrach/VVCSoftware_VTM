@@ -1297,11 +1297,11 @@ static int applyQPAdaptationSubCtu (CodingStructure &cs, const UnitArea ctuArea,
   return adaptedCtuQP;
 }
 
-static int applyQPAdaptationMaskingSubCtu (CodingStructure &cs, const UnitArea ctuArea, const uint32_t ctuAddr, const bool useSharpLumaDQP)
+static int applyQPAdaptationMaskingSubCtu (CodingStructure &cs, const UnitArea ctuArea, const uint32_t ctuAddr)
 {
   const PreCalcValues &pcv = *cs.pcv;
   const Picture     *pcPic = cs.picture;
-  const int       bitDepth = cs.slice->getSPS()->getBitDepth (CHANNEL_TYPE_LUMA); // overall image bit-depth
+  //const int       bitDepth = cs.slice->getSPS()->getBitDepth (CHANNEL_TYPE_LUMA); // overall image bit-depth
   const int   adaptedCtuQP = pcPic ? pcPic->m_iOffsetCtu[ctuAddr] : cs.slice->getSliceQpBase();
 
   if (!pcPic || cs.slice->getCuQpDeltaSubdiv() == 0)
@@ -1334,6 +1334,7 @@ static int applyQPAdaptationMaskingSubCtu (CodingStructure &cs, const UnitArea c
   // -------------------------------
   if (cs.slice->getSliceQp() < MAX_QP && pcv.widthInCtus > 1)
   {
+    /*
 #if SHARP_LUMA_DELTA_QP
     const int   lumaCtuDQP = useSharpLumaDQP ? lumaDQPOffset ((uint32_t)pcPic->m_uEnerHpCtu[ctuAddr], bitDepth) : 0;
 #endif
@@ -1406,6 +1407,7 @@ static int applyQPAdaptationMaskingSubCtu (CodingStructure &cs, const UnitArea c
 #endif
       }
     }
+    */
 
     // JAVI QPA COLINEAS
     
@@ -1690,6 +1692,7 @@ static int applyQPAdaptationMaskingSubCtu (CodingStructure &cs, const UnitArea c
               iQpOffset        = int(floor(dQpOffset + 0.49999));
 
               // Guardamos para 64 los cuatro valores de dQpOffset de 32.
+              /*
               if (mts_javi == 32) {
 
                 
@@ -1707,6 +1710,7 @@ static int applyQPAdaptationMaskingSubCtu (CodingStructure &cs, const UnitArea c
                 }
 
               }
+              */
             }
           }
           // -----------------------------------------------
@@ -1731,12 +1735,14 @@ static int applyQPAdaptationMaskingSubCtu (CodingStructure &cs, const UnitArea c
   }
 
   // PARA 64
+  /*
   for (unsigned addr = 0; addr < cs.picture->m_subCtuQP.size(); addr++)
   {
     cs.picture->m_subCtuQP_64[addr] = cs.picture->m_subCtuQP_64[addr] / 4.0;
     int new_QP_64 = int(floor(cs.picture->m_subCtuQP_64[addr] + 0.49999));
     cs.picture->m_subCtuQP[addr] = (int8_t) Clip3(0, MAX_QP, adaptedCtuQP + new_QP_64);
   }
+  */
 
   return adaptedCtuQP;
 }
@@ -1998,7 +2004,17 @@ void EncSlice::compressSlice( Picture* pcPic, const bool bCompressEntireSlice, c
     }
     else
     {
-      // JAVI QPA COLINEAS
+      // JAVI QPA COLINEAS (igual que QPA)
+      if (applyQPAdaptation (pcPic, pcSlice, *cs.pcv, m_pcCfg->getLumaLevelToDeltaQPMapping().mode == LUMALVL_TO_DQP_NUM_MODES,
+                             (m_pcCfg->getBaseQP() >= 38) || (m_pcCfg->getSourceWidth() <= 512 && m_pcCfg->getSourceHeight() <= 320), m_adaptedLumaQP))
+      {
+        m_CABACEstimator->initCtxModels (*pcSlice);
+        pcPic->m_prevQP[0] = pcPic->m_prevQP[1] = pcSlice->getSliceQp();
+        if (pcSlice->getFirstCtuRsAddrInSlice() == 0)
+        {
+          cs.currQP[0] = cs.currQP[1] = pcSlice->getSliceQp(); // cf code above
+        }
+      }
     }
   }
 #endif // ENABLE_QPA
@@ -2313,7 +2329,7 @@ void EncSlice::encodeCtus( Picture* pcPic, const bool bCompressEntireSlice, cons
       else
       {
         // JAVI QPA COLINEAS
-        adaptedQP  = applyQPAdaptationMaskingSubCtu (cs, ctuArea, ctuRsAddr, m_pcCfg->getLumaLevelToDeltaQPMapping().mode == LUMALVL_TO_DQP_NUM_MODES);
+        adaptedQP  = applyQPAdaptationMaskingSubCtu (cs, ctuArea, ctuRsAddr);
       }
 #else
       adaptedQP    = pcPic->m_iOffsetCtu[ctuRsAddr];
