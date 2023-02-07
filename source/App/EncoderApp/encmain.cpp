@@ -47,9 +47,9 @@
 //! \ingroup EncoderApp
 //! \{
 
-static const uint32_t settingNameWidth = 66;
-static const uint32_t settingHelpWidth = 84;
-static const uint32_t settingValueWidth = 3;
+static constexpr uint32_t settingNameWidth = 66;
+static constexpr uint32_t settingHelpWidth = 84;
+static constexpr uint32_t settingValueWidth = 3;
 // --------------------------------------------------------------------------------------------------------------------- //
 
 //macro value printing function
@@ -91,9 +91,7 @@ int main(int argc, char* argv[])
 #if ENABLE_SIMD_OPT
   std::string SIMD;
   df::program_options_lite::Options opts;
-  opts.addOptions()
-    ( "SIMD", SIMD, string( "" ), "" )
-    ( "c", df::program_options_lite::parseConfigFile, "" );
+  opts.addOptions()("SIMD", SIMD, std::string(""), "")("c", df::program_options_lite::parseConfigFile, "");
   df::program_options_lite::SilentReporter err;
   df::program_options_lite::scanArgv( opts, argc, ( const char** ) argv, err );
   fprintf( stdout, "[SIMD=%s] ", read_x86_extension( SIMD ) );

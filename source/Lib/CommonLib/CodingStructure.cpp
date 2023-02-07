@@ -117,6 +117,15 @@ void CodingStructure::destroy()
 
   destroyCoeffs();
 
+#if GDR_ENABLED
+  if (picHeader && m_gdrEnabled)
+  {
+    delete picHeader;
+  }
+
+  picHeader = nullptr;
+#endif
+
   for( uint32_t i = 0; i < MAX_NUM_CHANNEL_TYPE; i++ )
   {
     delete[] m_isDecomp[ i ];
@@ -349,6 +358,10 @@ bool CodingStructure::isClean(const Position &IntPos, Mv FracMv) const
   }
 
   PicHeader     *curPh = curPic->cs->picHeader;
+  if (!curPh)
+  {
+    return false;
+  }
   bool isCurGdrPicture = curPh->getInGdrInterval();
 
   if (isCurGdrPicture)
@@ -385,7 +398,7 @@ bool CodingStructure::isClean(const Position &IntPos, Mv FracMv) const
   return true;
 }
 
-bool CodingStructure::isClean(const Position &IntPos, Mv FracMv, const Picture* const refPic) const
+bool CodingStructure::isClean(const Position &IntPos, const Mv FracMv, const Picture *const refPic) const
 {
   /*
     1. non gdr picture --> false;
@@ -648,6 +661,10 @@ bool CodingStructure::isClean(const Position &IntPos, RefPicList e, int refIdx) 
   }
 
   PicHeader     *refPh = refPic->cs->picHeader;
+  if (!refPh)
+  {
+    return false;
+  }
   bool isRefGdrPicture = refPh->getInGdrInterval();
 
   if (isRefGdrPicture)
@@ -685,6 +702,11 @@ bool CodingStructure::isClean(const Position &IntPos, const Picture* const refPi
   }
 
   PicHeader     *refPh = refPic->cs->picHeader;
+  if (!refPh)
+  {
+    return false;
+  }
+
   bool isRefGdrPicture = refPh->getInGdrInterval();
 
   if (isRefGdrPicture)
@@ -723,6 +745,11 @@ bool CodingStructure::isClean(const int Intx, const int Inty, const ChannelType 
          pos in dirty area -> false
   */
   PicHeader     *curPh = picHeader;
+  if (!curPh)
+  {
+    return false;
+  }
+
   bool isCurGdrPicture = curPh->getInGdrInterval();
   if (isCurGdrPicture)
   {
@@ -1533,8 +1560,16 @@ void CodingStructure::allocateVectorsAtPicLevel()
   tus.reserve( allocSize );
 }
 
+#if GDR_ENABLED
+void CodingStructure::create(const ChromaFormat &_chromaFormat, const Area& _area, const bool isTopLayer, const bool isPLTused, const bool isGdrEnabled)
+#else
 void CodingStructure::create(const ChromaFormat &_chromaFormat, const Area& _area, const bool isTopLayer, const bool isPLTused)
+#endif
 {
+#if GDR_ENABLED
+  m_gdrEnabled = isGdrEnabled;
+#endif
+
   createInternals(UnitArea(_chromaFormat, _area), isTopLayer, isPLTused);
 
   if (isTopLayer)
@@ -1542,20 +1577,44 @@ void CodingStructure::create(const ChromaFormat &_chromaFormat, const Area& _are
     return;
   }
 
+#if GDR_ENABLED
+  if (m_gdrEnabled)
+  {    
+    picHeader = new PicHeader();
+    picHeader->initPicHeader();
+  }
+#endif
+
   m_reco.create( area );
   m_pred.create( area );
   m_resi.create( area );
   m_orgr.create( area );
 }
 
+#if GDR_ENABLED
+void CodingStructure::create(const UnitArea& _unit, const bool isTopLayer, const bool isPLTused, const bool isGdrEnabled)
+#else
 void CodingStructure::create(const UnitArea& _unit, const bool isTopLayer, const bool isPLTused)
+#endif
 {
+#if GDR_ENABLED
+  m_gdrEnabled = isGdrEnabled;
+#endif
+
   createInternals(_unit, isTopLayer, isPLTused);
 
   if (isTopLayer)
   {
     return;
   }
+
+#if GDR_ENABLED  
+  if (m_gdrEnabled)
+  {  
+    picHeader = new PicHeader();
+    picHeader->initPicHeader();
+  }
+#endif
 
   m_reco.create( area );
   m_pred.create( area );
@@ -1831,7 +1890,23 @@ void CodingStructure::initSubStructure( CodingStructure& subStruct, const Channe
   subStruct.sps       = sps;
   subStruct.vps       = vps;
   subStruct.pps       = pps;
+#if GDR_ENABLED
+  if (m_gdrEnabled)
+  {
+    if (!subStruct.picHeader)
+    {
+      subStruct.picHeader = new PicHeader;
+      subStruct.picHeader->initPicHeader();
+    }
+    *subStruct.picHeader = *picHeader;
+  }
+  else
+  {
+    subStruct.picHeader = picHeader;
+  }
+#else
   subStruct.picHeader = picHeader;
+#endif
 
   memcpy(subStruct.alfApss, alfApss, sizeof(alfApss));
 

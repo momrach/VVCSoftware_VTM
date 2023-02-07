@@ -66,10 +66,6 @@ enum PLTScanMode
 class SortingElement
 {
 public:
-  inline bool operator<(const SortingElement &other) const
-  {
-    return cnt > other.cnt;
-  }
   SortingElement() {
     cnt[0] = cnt[1] = cnt[2] = cnt[3] = 0;
     shift[0] = shift[1] = shift[2] = 0;
@@ -440,9 +436,9 @@ public:
   void setSavedRdModeIdx(int idx) { m_savedRdModeIdx = idx; }
 
 #if GDR_ENABLED
-  int  getNumTopRecons(PredictionUnit &pu, int luma_dirMode, bool isChroma);
-  bool isValidIntraPredLuma(PredictionUnit &pu, int luma_dirMode);
-  bool isValidIntraPredChroma(PredictionUnit &pu, int luma_dirMode, int chroma_dirMode);
+  int  getNumTopRecons(PredictionUnit &pu, int lumaDirMode, bool isChroma);
+  bool isValidIntraPredLuma(PredictionUnit &pu, int lumaDirMode);
+  bool isValidIntraPredChroma(PredictionUnit &pu, int lumaDirMode, int chromaDirMode);
 #endif
 protected:
 
@@ -464,10 +460,10 @@ protected:
   void xEncCoeffQT                                 ( CodingStructure &cs, Partitioner& pm, const ComponentID compID, const int subTuIdx = -1, const PartSplit ispType = TU_NO_ISP, CUCtx * cuCtx = nullptr );
 
   void xIntraCodingTUBlock(TransformUnit &tu, const ComponentID &compID, Distortion &dist,
-                           const int &default0Save1Load2 = 0, uint32_t *numSig = nullptr,
-                           std::vector<TrMode> *trModes = nullptr, const bool loadTr = false);
+                           const int &default0Save1Load2 = 0, uint32_t *numSig = nullptr, TrModeList *trModes = nullptr,
+                           const bool loadTr = false);
   void xIntraCodingACTTUBlock(TransformUnit &tu, const ComponentID &compID, Distortion &dist,
-                              std::vector<TrMode> *trModes = nullptr, const bool loadTr = false);
+                              TrModeList *trModes = nullptr, const bool loadTr = false);
 
   ChromaCbfs xRecurIntraChromaCodingQT( CodingStructure &cs, Partitioner& pm, const double bestCostSoFar = MAX_DOUBLE,                          const PartSplit ispType = TU_NO_ISP );
   bool       xRecurIntraCodingLumaQT  ( CodingStructure &cs, Partitioner& pm, bool mtsCheckRangeFlag = false, int mtsFirstCheckId = 0, int mtsLastCheckId = 0, bool moreProbMTSIdxFirst = false );
@@ -480,7 +476,8 @@ protected:
   void   calcPixelPred   (      CodingStructure& cs, Partitioner& partitioner, uint32_t    yPos,      uint32_t xPos,             ComponentID compBegin, uint32_t  numComp);
   void     preCalcPLTIndexRD      (CodingStructure& cs, Partitioner& partitioner, ComponentID compBegin, uint32_t numComp);
   void     calcPixelPredRD        (CodingStructure& cs, Partitioner& partitioner, Pel* orgBuf, Pel* pixelValue, Pel* recoValue, ComponentID compBegin, uint32_t numComp);
-  void     deriveIndexMap         (CodingStructure& cs, Partitioner& partitioner, ComponentID compBegin, uint32_t numComp, PLTScanMode pltScanMode, double& dCost, bool* idxExist);
+  void     deriveIndexMap(CodingStructure &cs, Partitioner &partitioner, ComponentID compBegin, uint32_t numComp,
+                          PLTScanMode pltScanMode, double &cost, bool *idxExist);
   bool     deriveSubblockIndexMap(CodingStructure& cs, Partitioner& partitioner, ComponentID compBegin, PLTScanMode pltScanMode, int minSubPos, int maxSubPos, const BinFracBits& fracBitsPltRunType, const BinFracBits* fracBitsPltIndexINDEX, const BinFracBits* fracBitsPltIndexCOPY, const double minCost, bool useRotate);
   double   rateDistOptPLT         (bool RunType, uint8_t RunIndex, bool prevRunType, uint8_t prevRunIndex, uint8_t aboveRunIndex, bool& prevCodedRunType, int& prevCodedRunPos, int scanPos, uint32_t width, int dist, int indexMaxValue, const BinFracBits* IndexfracBits, const BinFracBits& TypefracBits);
   uint32_t getTruncBinBits        (uint32_t symbol, uint32_t maxSymbol);

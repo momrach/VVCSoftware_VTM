@@ -40,7 +40,6 @@
 #include "CommonLib/CodingStructure.h"
 
 #define AlfCtx(c) SubCtx( Ctx::Alf, c)
-std::vector<double> EncAdaptiveLoopFilter::m_lumaLevelToWeightPLUT;
 
 #include <algorithm>
 
@@ -453,8 +452,6 @@ EncAdaptiveLoopFilter::EncAdaptiveLoopFilter( int& apsIdStart )
   m_filterCoeffSet = nullptr;
   m_filterClippSet = nullptr;
   m_diffFilterCoeff = nullptr;
-
-  m_alfWSSD = 0;
 
   m_alfCovarianceCcAlf[0] = nullptr;
   m_alfCovarianceCcAlf[1] = nullptr;
@@ -1162,7 +1159,7 @@ double EncAdaptiveLoopFilter::deriveCtbAlfEnableFlags(CodingStructure &cs, const
         // Evaluate cost of signaling filter set index for convergence of filters enabled flag / filter derivation
         assert( cs.slice->getPic()->getAlfCtbFilterIndex()[ctuIdx] == NUM_FIXED_FILTER_SETS );
         assert( cs.slice->getNumAlfApsIdsLuma() == 1 );
-        m_CABACEstimator->codeAlfCtuFilterIndex(cs, ctuIdx, &m_alfParamTemp.enabledFlag[COMPONENT_Y]);
+        m_CABACEstimator->codeAlfCtuFilterIndex(cs, ctuIdx, m_alfParamTemp.enabledFlag[COMPONENT_Y]);
       }
       double costOn = distUnfilterCtu + ctuLambda * FRAC_BITS_SCALE * m_CABACEstimator->getEstFracBits();
 
@@ -1400,10 +1397,10 @@ double EncAdaptiveLoopFilter::getFilterCoeffAndCost(CodingStructure &cs, double 
   if( isLuma( channel ) )
   {
     std::fill_n(m_alfClipMerged[shapeIdx][0][0], MAX_NUM_ALF_LUMA_COEFF * MAX_NUM_ALF_CLASSES * MAX_NUM_ALF_CLASSES,
-                m_alfParamTemp.nonLinearFlag[channel] ? AlfNumClippingValues[CHANNEL_TYPE_LUMA] / 2 : 0);
+                m_alfParamTemp.nonLinearFlag[channel] ? ALF_NUM_CLIP_VALS[CHANNEL_TYPE_LUMA] / 2 : 0);
     // Reset Merge Tmp Cov
-    m_alfCovarianceMerged[shapeIdx][MAX_NUM_ALF_CLASSES].reset(AlfNumClippingValues[channel]);
-    m_alfCovarianceMerged[shapeIdx][MAX_NUM_ALF_CLASSES + 1].reset(AlfNumClippingValues[channel]);
+    m_alfCovarianceMerged[shapeIdx][MAX_NUM_ALF_CLASSES].reset(ALF_NUM_CLIP_VALS[channel]);
+    m_alfCovarianceMerged[shapeIdx][MAX_NUM_ALF_CLASSES + 1].reset(ALF_NUM_CLIP_VALS[channel]);
     //distortion
     dist += mergeFiltersAndCost(m_alfParamTemp, alfFilterShape, m_alfCovarianceFrame[channel][shapeIdx],
                                 m_alfCovarianceMerged[shapeIdx], m_alfClipMerged[shapeIdx], coeffBits);
@@ -1428,7 +1425,8 @@ double EncAdaptiveLoopFilter::getFilterCoeffAndCost(CodingStructure &cs, double 
           continue;
         }
 
-        std::fill_n(m_filterClippSet[altIdx], MAX_NUM_ALF_CHROMA_COEFF, nonLinearFlag ? AlfNumClippingValues[CHANNEL_TYPE_CHROMA] / 2 : 0 );
+        std::fill_n(m_filterClippSet[altIdx], MAX_NUM_ALF_CHROMA_COEFF,
+                    nonLinearFlag ? ALF_NUM_CLIP_VALS[CHANNEL_TYPE_CHROMA] / 2 : 0);
         double dist = m_alfCovarianceFrame[channel][shapeIdx][altIdx].pixAcc
                       + deriveCoeffQuant(m_filterClippSet[altIdx], m_filterCoeffSet[altIdx],
                                          m_alfCovarianceFrame[channel][shapeIdx][altIdx], alfFilterShape, m_NUM_BITS,
@@ -1469,7 +1467,7 @@ double EncAdaptiveLoopFilter::getFilterCoeffAndCost(CodingStructure &cs, double 
       // Evaluate cost of signaling filter set index for convergence of filters enabled flag / filter derivation
       assert( cs.slice->getPic()->getAlfCtbFilterIndex()[ctuIdx] == NUM_FIXED_FILTER_SETS );
       assert( cs.slice->getNumAlfApsIdsLuma() == 1 );
-      m_CABACEstimator->codeAlfCtuFilterIndex(cs, ctuIdx, &m_alfParamTemp.enabledFlag[COMPONENT_Y]);
+      m_CABACEstimator->codeAlfCtuFilterIndex(cs, ctuIdx, m_alfParamTemp.enabledFlag[COMPONENT_Y]);
     }
   }
   m_CABACEstimator->codeAlfCtuAlternatives( cs, channel, &m_alfParamTemp );
@@ -1949,19 +1947,20 @@ void EncAdaptiveLoopFilter::mergeClasses( const AlfFilterShape& alfShape, AlfCov
     indexList[i] = i;
     availableClass[i] = true;
     covMerged[i] = cov[i];
-    covMerged[i].numBins = m_alfParamTemp.nonLinearFlag[CHANNEL_TYPE_LUMA] ? AlfNumClippingValues[COMPONENT_Y] : 1;
+    covMerged[i].numBins = m_alfParamTemp.nonLinearFlag[CHANNEL_TYPE_LUMA] ? ALF_NUM_CLIP_VALS[COMPONENT_Y] : 1;
   }
 
   // Try merging different covariance matrices
 
   // temporal AlfCovariance structure is allocated as the last element in covMerged array, the size of covMerged is MAX_NUM_ALF_CLASSES + 1
   AlfCovariance& tmpCov = covMerged[MAX_NUM_ALF_CLASSES];
-  tmpCov.numBins = m_alfParamTemp.nonLinearFlag[CHANNEL_TYPE_LUMA] ? AlfNumClippingValues[COMPONENT_Y] : 1;
+  tmpCov.numBins        = m_alfParamTemp.nonLinearFlag[CHANNEL_TYPE_LUMA] ? ALF_NUM_CLIP_VALS[COMPONENT_Y] : 1;
 
   // init Clip
   for( int i = 0; i < numClasses; i++ )
   {
-    std::fill_n(clipMerged[numRemaining-1][i], MAX_NUM_ALF_LUMA_COEFF, m_alfParamTemp.nonLinearFlag[CHANNEL_TYPE_LUMA] ? AlfNumClippingValues[CHANNEL_TYPE_LUMA] / 2 : 0);
+    std::fill_n(clipMerged[numRemaining - 1][i], MAX_NUM_ALF_LUMA_COEFF,
+                m_alfParamTemp.nonLinearFlag[CHANNEL_TYPE_LUMA] ? ALF_NUM_CLIP_VALS[CHANNEL_TYPE_LUMA] / 2 : 0);
     if ( m_alfParamTemp.nonLinearFlag[CHANNEL_TYPE_LUMA] )
     {
       err[i] = covMerged[i].optimizeFilterClip( alfShape, clipMerged[numRemaining-1][i] );
@@ -2070,7 +2069,7 @@ void EncAdaptiveLoopFilter::getFrameStats(ChannelType channel, int shapeIdx)
   {
     for( int i = 0; i < numClasses; i++ )
     {
-      m_alfCovarianceFrame[channel][shapeIdx][isLuma(channel) ? i : altIdx].reset(AlfNumClippingValues[channel]);
+      m_alfCovarianceFrame[channel][shapeIdx][isLuma(channel) ? i : altIdx].reset(ALF_NUM_CLIP_VALS[channel]);
     }
     if( isLuma( channel ) )
     {
@@ -2122,7 +2121,7 @@ void EncAdaptiveLoopFilter::deriveStatsForFiltering( PelUnitBuf& orgYuv, PelUnit
       {
         for( int ctuIdx = 0; ctuIdx < m_numCTUsInPic; ctuIdx++ )
         {
-          m_alfCovariance[compIdx][shape][ctuIdx][classIdx].reset(AlfNumClippingValues[toChannelType( compID )]);
+          m_alfCovariance[compIdx][shape][ctuIdx][classIdx].reset(ALF_NUM_CLIP_VALS[toChannelType(compID)]);
         }
       }
     }
@@ -2143,7 +2142,7 @@ void EncAdaptiveLoopFilter::deriveStatsForFiltering( PelUnitBuf& orgYuv, PelUnit
         for (int classIdx = 0; classIdx < numClasses; classIdx++)
         {
           m_alfCovarianceFrame[channelIdx][shape][isLuma(channelID) ? classIdx : altIdx].reset(
-            AlfNumClippingValues[channelID]);
+            ALF_NUM_CLIP_VALS[channelID]);
         }
       }
     }
@@ -2208,14 +2207,19 @@ void EncAdaptiveLoopFilter::deriveStatsForFiltering( PelUnitBuf& orgYuv, PelUnit
 
               int  orgStride = orgYuv.get(compID).stride;
               Pel* org = orgYuv.get(compID).bufAt(xStart >> ::getComponentScaleX(compID, m_chromaFormat), yStart >> ::getComponentScaleY(compID, m_chromaFormat));
+
+              ptrdiff_t orgLumaStride = orgYuv.get(COMPONENT_Y).stride;
+              Pel      *orgLuma       = orgYuv.get(COMPONENT_Y).bufAt(xStart, yStart);
+
               ChannelType chType = toChannelType( compID );
 
               for( int shape = 0; shape != m_filterShapes[chType].size(); shape++ )
               {
                 const CompArea &compAreaDst = areaDst.block(compID);
                 getBlkStats(m_alfCovariance[compIdx][shape][ctuRsAddr], m_filterShapes[chType][shape],
-                            compIdx ? nullptr : m_classifier, org, orgStride, rec, recStride, compAreaDst, compArea,
-                            chType, ((compIdx == 0) ? m_alfVBLumaCTUHeight : m_alfVBChmaCTUHeight),
+                            compIdx ? nullptr : m_classifier, org, orgStride, orgLuma, orgLumaStride, rec, recStride,
+                            compAreaDst, compArea, chType,
+                            ((compIdx == 0) ? m_alfVBLumaCTUHeight : m_alfVBChmaCTUHeight),
                             (compIdx == 0) ? m_alfVBLumaPos : m_alfVBChmaPos);
               }
             }
@@ -2258,13 +2262,16 @@ void EncAdaptiveLoopFilter::deriveStatsForFiltering( PelUnitBuf& orgYuv, PelUnit
           int  orgStride = orgYuv.get(compID).stride;
           Pel *org       = orgYuv.get(compID).bufAt(compArea);
 
+          ptrdiff_t orgLumaStride = orgYuv.get(COMPONENT_Y).stride;
+          Pel      *orgLuma       = orgYuv.get(COMPONENT_Y).bufAt(area.block(COMPONENT_Y));
+
           ChannelType chType = toChannelType(compID);
 
           for (int shape = 0; shape != m_filterShapes[chType].size(); shape++)
           {
             getBlkStats(m_alfCovariance[compIdx][shape][ctuRsAddr], m_filterShapes[chType][shape],
-                        compIdx ? nullptr : m_classifier, org, orgStride, rec, recStride, compArea, compArea, chType,
-                        ((compIdx == 0) ? m_alfVBLumaCTUHeight : m_alfVBChmaCTUHeight),
+                        compIdx ? nullptr : m_classifier, org, orgStride, orgLuma, orgLumaStride, rec, recStride,
+                        compArea, compArea, chType, ((compIdx == 0) ? m_alfVBLumaCTUHeight : m_alfVBChmaCTUHeight),
                         (compIdx == 0) ? m_alfVBLumaPos : m_alfVBChmaPos);
 
             const int numClasses = isLuma(compID) ? MAX_NUM_ALF_CLASSES : 1;
@@ -2282,36 +2289,29 @@ void EncAdaptiveLoopFilter::deriveStatsForFiltering( PelUnitBuf& orgYuv, PelUnit
   }
 }
 
-void EncAdaptiveLoopFilter::getBlkStats(AlfCovariance* alfCovariance, const AlfFilterShape& shape, AlfClassifier** classifier, Pel* org, const int orgStride, Pel* rec, const int recStride, const CompArea& areaDst, const CompArea& area, const ChannelType channel, int vbCTUHeight, int vbPos)
+void EncAdaptiveLoopFilter::getBlkStats(AlfCovariance *alfCovariance, const AlfFilterShape &shape,
+                                        AlfClassifier **classifier, Pel *org, const int orgStride, const Pel *orgLuma,
+                                        const ptrdiff_t orgLumaStride, Pel *rec, const int recStride,
+                                        const CompArea &areaDst, const CompArea &area, const ChannelType channel,
+                                        int vbCTUHeight, int vbPos)
 {
-  Pel ELocal[MAX_NUM_ALF_LUMA_COEFF][MaxAlfNumClippingValues];
+  Pel ELocal[MAX_NUM_ALF_LUMA_COEFF][MAX_ALF_NUM_CLIP_VALS];
 
-  const int numBins = AlfNumClippingValues[channel];
-  int transposeIdx = 0;
-  int classIdx = 0;
-  bool isLumaFilter = shape.numCoeff > 7 ? 1 : 0;
-  double filterStrengthTarget = isLumaFilter ? m_encCfg->getALFStrengthTargetLuma() : m_encCfg->getALFStrengthTargetChroma();
-  double filterStrengthTargetE = 1.0;
-  double filterStrengthTargetY = 1.0;
-  if (filterStrengthTarget != 0.0)
-  {
-    filterStrengthTargetY = 1 / filterStrengthTarget;
-    filterStrengthTargetE = filterStrengthTargetY * filterStrengthTargetY;
-  }
-  else
-  {
-    filterStrengthTargetY = 0.0;
-  }
+  const int numBins = ALF_NUM_CLIP_VALS[channel];
+
+  const double strength =
+    isLuma(channel) ? m_encCfg->getALFStrengthTargetLuma() : m_encCfg->getALFStrengthTargetChroma();
+  const double invStrength = strength != 0.0 ? 1.0 / strength : 0.0;
+
   for( int i = 0; i < area.height; i++ )
   {
-    int vbDistance = ((areaDst.y + i) % vbCTUHeight) - vbPos;
+    const int vbDistance = ((areaDst.y + i) % vbCTUHeight) - vbPos;
     for( int j = 0; j < area.width; j++ )
     {
-      if( classifier && classifier[areaDst.y + i][areaDst.x + j].classIdx == m_ALF_UNUSED_CLASSIDX && classifier[areaDst.y + i][areaDst.x + j].transposeIdx == m_ALF_UNUSED_TRANSPOSIDX )
-      {
-        continue;
-      }
-      std::memset( ELocal, 0, sizeof( ELocal ) );
+      std::fill_n(ELocal[0], MAX_NUM_ALF_LUMA_COEFF * MAX_ALF_NUM_CLIP_VALS, 0);
+
+      int transposeIdx = 0;
+      int classIdx     = 0;
       if( classifier )
       {
         AlfClassifier& cl = classifier[areaDst.y + i][areaDst.x + j];
@@ -2319,67 +2319,56 @@ void EncAdaptiveLoopFilter::getBlkStats(AlfCovariance* alfCovariance, const AlfF
         classIdx = cl.classIdx;
       }
 
-      double weight = 1.0;
-      if (m_alfWSSD)
-      {
-        weight = m_lumaLevelToWeightPLUT[org[j]];
-      }
-      Intermediate_Int yLocal = org[j] - rec[j];
       calcCovariance(ELocal, rec + j, recStride, shape, transposeIdx, channel, vbDistance);
-      for( int k = 0; k < shape.numCoeff; k++ )
+
+      const ComponentID compID  = channel == CHANNEL_TYPE_LUMA ? COMPONENT_Y : COMPONENT_Cb;
+      const Pel        *lumaPtr = orgLuma + (i << ::getComponentScaleY(compID, m_chromaFormat)) * orgLumaStride
+                           + (j << ::getComponentScaleX(compID, m_chromaFormat));
+      const double weight = m_alfWSSD ? m_lumaLevelToWeightPLUT[*lumaPtr] : 1.0;
+      const double yLocal = org[j] - rec[j];
+
+      double e[MAX_ALF_NUM_CLIP_VALS][MAX_NUM_ALF_LUMA_COEFF];
+
+      for (int b = 0; b < numBins; b++)
       {
-        for( int l = k; l < shape.numCoeff; l++ )
+        for (int k = 0; k < shape.numCoeff; k++)
         {
-          for( int b0 = 0; b0 < numBins; b0++ )
+          e[b][k] = invStrength * ELocal[k][b];
+        }
+      }
+
+      for (int b0 = 0; b0 < numBins; b0++)
+      {
+        for (int k = 0; k < shape.numCoeff; k++)
+        {
+          const double we = weight * e[b0][k];
+
+          for (int b1 = 0; b1 < numBins; b1++)
           {
-            for( int b1 = 0; b1 < numBins; b1++ )
+            for (int l = k; l < shape.numCoeff; l++)
             {
-              if (m_alfWSSD)
-              {
-                alfCovariance[classIdx].E[b0][b1][k][l] += filterStrengthTargetE * weight * (ELocal[k][b0] * (double)ELocal[l][b1]);
-              }
-              else
-              {
-                alfCovariance[classIdx].E[b0][b1][k][l] += filterStrengthTargetE * ELocal[k][b0] * (double)ELocal[l][b1];
-              }
+              alfCovariance[classIdx].E[b0][b1][k][l] += we * e[b1][l];
             }
           }
-        }
-        for( int b = 0; b < numBins; b++ )
-        {
-          if (m_alfWSSD)
-          {
-            alfCovariance[classIdx].y[b][k] += filterStrengthTargetY * weight * (ELocal[k][b] * (double)yLocal);
-          }
-          else
-          {
-            alfCovariance[classIdx].y[b][k] += filterStrengthTargetY * ELocal[k][b] * (double)yLocal;
-          }
+          alfCovariance[classIdx].y[b0][k] += we * yLocal;
         }
       }
-      if (m_alfWSSD)
-      {
-        alfCovariance[classIdx].pixAcc += weight * (yLocal * (double)yLocal);
-      }
-      else
-      {
-        alfCovariance[classIdx].pixAcc += yLocal * (double)yLocal;
-      }
+      alfCovariance[classIdx].pixAcc += weight * yLocal * yLocal;
     }
     org += orgStride;
     rec += recStride;
   }
 
-  int numClasses = classifier ? MAX_NUM_ALF_CLASSES : 1;
-  for( classIdx = 0; classIdx < numClasses; classIdx++ )
+  const int numClasses = classifier ? MAX_NUM_ALF_CLASSES : 1;
+  for (int classIdx = 0; classIdx < numClasses; classIdx++)
   {
-    for( int k = 1; k < shape.numCoeff; k++ )
+    for (int k = 1; k < shape.numCoeff; k++)
     {
-      for( int l = 0; l < k; l++ )
+      for (int l = 0; l < k; l++)
       {
-        for( int b0 = 0; b0 < numBins; b0++ )
+        for (int b0 = 0; b0 < numBins; b0++)
         {
-          for( int b1 = 0; b1 < numBins; b1++ )
+          for (int b1 = 0; b1 < numBins; b1++)
           {
             alfCovariance[classIdx].E[b0][b1][k][l] = alfCovariance[classIdx].E[b1][b0][l][k];
           }
@@ -2389,7 +2378,9 @@ void EncAdaptiveLoopFilter::getBlkStats(AlfCovariance* alfCovariance, const AlfF
   }
 }
 
-void EncAdaptiveLoopFilter::calcCovariance(Pel ELocal[MAX_NUM_ALF_LUMA_COEFF][MaxAlfNumClippingValues], const Pel *rec, const int stride, const AlfFilterShape& shape, const int transposeIdx, const ChannelType channel, int vbDistance)
+void EncAdaptiveLoopFilter::calcCovariance(Pel ELocal[MAX_NUM_ALF_LUMA_COEFF][MAX_ALF_NUM_CLIP_VALS], const Pel *rec,
+                                           const int stride, const AlfFilterShape &shape, const int transposeIdx,
+                                           const ChannelType channel, int vbDistance)
 {
   int clipTopRow = -4;
   int clipBotRow = 4;
@@ -2406,7 +2397,8 @@ void EncAdaptiveLoopFilter::calcCovariance(Pel ELocal[MAX_NUM_ALF_LUMA_COEFF][Ma
   const int *filterPattern = shape.pattern.data();
   const int halfFilterLength = shape.filterLength >> 1;
   const Pel* clip = m_alfClippingValues[channel];
-  const int numBins = AlfNumClippingValues[channel];
+
+  const int numBins = ALF_NUM_CLIP_VALS[channel];
 
   int k = 0;
 
@@ -2778,7 +2770,7 @@ void  EncAdaptiveLoopFilter::alfEncoderCtb(CodingStructure& cs, AlfParam& alfPar
             m_CABACEstimator->resetBits();
             m_CABACEstimator->codeAlfCtuEnableFlag(cs, ctbIdx, COMPONENT_Y, &m_alfParamTemp);
             alfCtbFilterSetIndex[ctbIdx] = filterSetIdx;
-            m_CABACEstimator->codeAlfCtuFilterIndex(cs, ctbIdx, &m_alfParamTemp.enabledFlag[COMPONENT_Y]);
+            m_CABACEstimator->codeAlfCtuFilterIndex(cs, ctbIdx, m_alfParamTemp.enabledFlag[COMPONENT_Y]);
             double rateOn = FRAC_BITS_SCALE * m_CABACEstimator->getEstFracBits();
             //distortion
             double dist = distUnfilterCtb;
@@ -4101,7 +4093,9 @@ void EncAdaptiveLoopFilter::getBlkStatsCcAlf(AlfCovariance &alfCovariance, const
 
   int        orgStride = orgYuv.get(compID).stride;
   const Pel *org       = orgYuv.get(compID).bufAt(compArea);
-  const int  numBins   = 1;
+
+  const ptrdiff_t orgLumaStride = orgYuv.get(COMPONENT_Y).stride;
+  const Pel      *orgLuma       = orgYuv.get(COMPONENT_Y).bufAt(areaDst.block(COMPONENT_Y));
 
   int vbCTUHeight = m_alfVBLumaCTUHeight;
   int vbPos       = m_alfVBLumaPos;
@@ -4111,75 +4105,47 @@ void EncAdaptiveLoopFilter::getBlkStatsCcAlf(AlfCovariance &alfCovariance, const
   }
 
   Pel ELocal[MAX_NUM_CC_ALF_CHROMA_COEFF][1];
-  double filterStrengthTarget = m_encCfg->getCCALFStrengthTarget();
-  double filterStrengthTargetE = 1.0;
-  double filterStrengthTargetY = 1.0;
-  if (filterStrengthTarget != 0.0)
-  {
-    filterStrengthTargetY = 1 / filterStrengthTarget;
-    filterStrengthTargetE = filterStrengthTargetY * filterStrengthTargetY;
-  }
-  else
-  {
-    filterStrengthTargetY = 0.0;
-  }
+
+  const double strength    = m_encCfg->getCCALFStrengthTarget();
+  const double invStrength = strength != 0.0 ? 1.0 / strength : 0.0;
+
   for (int i = 0; i < compArea.height; i++)
   {
-    int vbDistance = ((i << getComponentScaleY(compID, m_chromaFormat)) % vbCTUHeight) - vbPos;
+    const int iY = i << getComponentScaleY(compID, m_chromaFormat);
+
+    const int  vbDistance  = (iY % vbCTUHeight) - vbPos;
     const bool skipThisRow = getComponentScaleY(compID, m_chromaFormat) == 0 && (vbDistance == 0 || vbDistance == 1);
     for (int j = 0; j < compArea.width && (!skipThisRow); j++)
     {
+      const int jY = j << getComponentScaleX(compID, m_chromaFormat);
+
       std::memset(ELocal, 0, sizeof(ELocal));
 
-      double weight = 1.0;
-      if (m_alfWSSD)
+      calcCovarianceCcAlf(ELocal, rec[COMPONENT_Y] + jY, recStride[COMPONENT_Y], shape, vbDistance);
+
+      const Pel *lumaPtr = orgLuma + iY * orgLumaStride + jY;
+
+      const double weight = m_alfWSSD ? m_lumaLevelToWeightPLUT[*lumaPtr] : 1.0;
+      const double yLocal = org[j] - rec[compID][j];
+
+      double e[MAX_NUM_CC_ALF_CHROMA_COEFF];
+
+      for (int k = 0; k < shape.numCoeff - 1; k++)
       {
-        weight = m_lumaLevelToWeightPLUT[org[j]];
+        e[k] = invStrength * ELocal[k][0];
       }
-
-      Intermediate_Int yLocal = org[j] - rec[compID][j];
-
-      calcCovarianceCcAlf( ELocal, rec[COMPONENT_Y] + ( j << getComponentScaleX(compID, m_chromaFormat)), recStride[COMPONENT_Y], shape, vbDistance );
 
       for( int k = 0; k < (shape.numCoeff - 1); k++ )
       {
+        const double we = weight * e[k];
+
         for( int l = k; l < (shape.numCoeff - 1); l++ )
         {
-          for( int b0 = 0; b0 < numBins; b0++ )
-          {
-            for (int b1 = 0; b1 < numBins; b1++)
-            {
-              if (m_alfWSSD)
-              {
-                alfCovariance.E[b0][b1][k][l] += filterStrengthTargetE * weight * (ELocal[k][b0] * (double)ELocal[l][b1]);
-              }
-              else
-              {
-                alfCovariance.E[b0][b1][k][l] += filterStrengthTargetE * ELocal[k][b0] * (double)ELocal[l][b1];
-              }
-            }
-          }
+          alfCovariance.E[0][0][k][l] += we * e[l];
         }
-        for (int b = 0; b < numBins; b++)
-        {
-          if (m_alfWSSD)
-          {
-            alfCovariance.y[b][k] += filterStrengthTargetY * weight * (ELocal[k][b] * (double)yLocal);
-          }
-          else
-          {
-            alfCovariance.y[b][k] += filterStrengthTargetY * ELocal[k][b] * (double)yLocal;
-          }
-        }
+        alfCovariance.y[0][k] += we * yLocal;
       }
-      if (m_alfWSSD)
-      {
-        alfCovariance.pixAcc += weight * (yLocal * (double)yLocal);
-      }
-      else
-      {
-        alfCovariance.pixAcc += yLocal * (double)yLocal;
-      }
+      alfCovariance.pixAcc += weight * yLocal * yLocal;
     }
     org += orgStride;
     for (int srcCIdx = 0; srcCIdx < numberOfComponents; srcCIdx++)
@@ -4207,13 +4173,7 @@ void EncAdaptiveLoopFilter::getBlkStatsCcAlf(AlfCovariance &alfCovariance, const
   {
     for (int l = 0; l < k; l++)
     {
-      for (int b0 = 0; b0 < numBins; b0++)
-      {
-        for (int b1 = 0; b1 < numBins; b1++)
-        {
-          alfCovariance.E[b0][b1][k][l] = alfCovariance.E[b1][b0][l][k];
-        }
-      }
+      alfCovariance.E[0][0][k][l] = alfCovariance.E[0][0][l][k];
     }
   }
 }

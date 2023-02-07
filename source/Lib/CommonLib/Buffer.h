@@ -81,7 +81,9 @@ struct PelBufferOps
   void ( *removeHighFreq4)        ( Pel* src0, int src0Stride, const Pel* src1, int src1Stride, int width, int height);
 #endif
   void (*profGradFilter) (Pel* pSrc, int srcStride, int width, int height, int gradStride, Pel* gradX, Pel* gradY, const int bitDepth);
-  void (*applyPROF)      (Pel* dst, int dstStride, const Pel* src, int srcStride, int width, int height, const Pel* gradX, const Pel* gradY, int gradStride, const int* dMvX, const int* dMvY, int dMvStride, const bool& bi, int shiftNum, Pel offset, const ClpRng& clpRng);
+  void (*applyPROF)(Pel *dst, int dstStride, const Pel *src, int srcStride, int width, int height, const Pel *gradX,
+                    const Pel *gradY, int gradStride, const int *dMvX, const int *dMvY, int dMvStride, const bool bi,
+                    int shiftNum, Pel offset, const ClpRng &clpRng);
   void (*roundIntVector) (int* v, int size, unsigned int nShift, const int dmvLimit);
 };
 
@@ -419,8 +421,8 @@ void AreaBuf<Pel>::toLast( const ClpRng& clpRng );
 template<typename T>
 void AreaBuf<T>::removeWeightHighFreq(const AreaBuf<T>& other, const bool bClip, const ClpRng& clpRng, const int8_t bcwWeight)
 {
-  const int8_t bcwWeightOther = g_BcwWeightBase - bcwWeight;
-  const int8_t log2WeightBase = g_BcwLog2WeightBase;
+  const int8_t bcwWeightOther = g_bcwWeightBase - bcwWeight;
+  const int8_t log2WeightBase = g_bcwLog2WeightBase;
 
   const Pel* src = other.buf;
   const int  srcStride = other.stride;
@@ -1016,18 +1018,43 @@ struct PelStorage : public PelUnitBuf
   void create( const ChromaFormat &_chromaFormat, const Area& _area, const unsigned _maxCUSize = 0, const unsigned _margin = 0, const unsigned _alignment = 0, const bool _scaleChromaMargin = true );
   void destroy();
 
-         PelBuf getBuf( const CompArea &blk );
-  const CPelBuf getBuf( const CompArea &blk ) const;
+  PelBuf getBuf(const ComponentID CompID) { return bufs[CompID]; }
 
-         PelBuf getBuf( const ComponentID CompID );
-  const CPelBuf getBuf( const ComponentID CompID ) const;
+  const CPelBuf getBuf(const ComponentID CompID) const { return bufs[CompID]; }
 
-         PelUnitBuf getBuf( const UnitArea &unit );
-  const CPelUnitBuf getBuf( const UnitArea &unit ) const;
-  Pel *getOrigin( const int id ) const { return m_origin[id]; }
+  PelBuf getBuf(const CompArea &blk)
+  {
+    const PelBuf &r = bufs[blk.compID];
+
+    CHECKD(rsAddr(blk.bottomRight(), r.stride) >= ((r.height - 1) * r.stride + r.width),
+           "Trying to access a buf outside of bound!");
+
+    return PelBuf(r.buf + rsAddr(blk, r.stride), r.stride, blk);
+  }
+
+  const CPelBuf getBuf(const CompArea &blk) const
+  {
+    const PelBuf &r = bufs[blk.compID];
+    return CPelBuf(r.buf + rsAddr(blk, r.stride), r.stride, blk);
+  }
+
+  PelUnitBuf getBuf(const UnitArea &unit)
+  {
+    return (chromaFormat == CHROMA_400)
+             ? PelUnitBuf(chromaFormat, getBuf(unit.Y()))
+             : PelUnitBuf(chromaFormat, getBuf(unit.Y()), getBuf(unit.Cb()), getBuf(unit.Cr()));
+  }
+
+  const CPelUnitBuf getBuf(const UnitArea &unit) const
+  {
+    return (chromaFormat == CHROMA_400)
+             ? CPelUnitBuf(chromaFormat, getBuf(unit.Y()))
+             : CPelUnitBuf(chromaFormat, getBuf(unit.Y()), getBuf(unit.Cb()), getBuf(unit.Cr()));
+  }
+
+  Pel *getOrigin(const int id) const { return m_origin[id]; }
 
 private:
-
   Pel *m_origin[MAX_NUM_COMPONENT];
 };
 

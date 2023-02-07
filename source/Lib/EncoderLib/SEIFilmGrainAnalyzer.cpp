@@ -37,6 +37,7 @@
 
 #include "SEIFilmGrainAnalyzer.h"
 
+using namespace std;
 
 // ====================================================================================================================
 // Edge detection - Canny
@@ -136,13 +137,21 @@ void Canny::gradient(PelStorage *buff1, PelStorage *buff2, unsigned int width, u
 
       /* Convert actual edge direction to approximate value - quantize directions */
       if (((-edge_threshold_22_5 < theta) && (theta <= edge_threshold_22_5)) || ((edge_threshold_157_5 < theta) || (theta <= -edge_threshold_157_5)))
+      {
         buff2->get(ComponentID(0)).at(i, j) = 0;
+      }
       if (((-edge_threshold_157_5 < theta) && (theta <= -edge_threshold_112_5)) || ((edge_threshold_22_5 < theta) && (theta <= edge_threshold_67_5)))
+      {
         buff2->get(ComponentID(0)).at(i, j) = 45;
+      }
       if (((-edge_threshold_112_5 < theta) && (theta <= -edge_threshold_67_5)) || ((edge_threshold_67_5 < theta) && (theta <= edge_threshold_112_5)))
+      {
         buff2->get(ComponentID(0)).at(i, j) = 90;
+      }
       if (((-edge_threshold_67_5 < theta) && (theta <= -edge_threshold_22_5)) || ((edge_threshold_112_5 < theta) && (theta <= edge_threshold_157_5)))
+      {
         buff2->get(ComponentID(0)).at(i, j) = 135;
+      }
     }
   }
 
@@ -225,11 +234,17 @@ void Canny::doubleThreshold(PelStorage *buff, unsigned int width, unsigned int h
     for (int j = 0; j < height; j++)
     {
       if (buff->get(compID).at(i, j) > highThreshold)
+      {
         buff->get(compID).at(i, j) = strongPel;
+      }
       else if (buff->get(compID).at(i, j) <= highThreshold && buff->get(compID).at(i, j) > lowThreshold)
+      {
         buff->get(compID).at(i, j) = weekPel;
+      }
       else
+      {
         buff->get(compID).at(i, j) = 0;
+      }
     }
   }
 
@@ -326,7 +341,9 @@ Morph::~Morph()
 int Morph::dilation(PelStorage *buff, unsigned int bitDepth, ComponentID compID, int numIter, int iter)
 {
   if (iter == numIter)
+  {
     return iter;
+  }
 
   unsigned int width      = buff->get(compID).width,
                height     = buff->get(compID).height;   // Width and Height of current frame
@@ -377,7 +394,9 @@ int Morph::dilation(PelStorage *buff, unsigned int bitDepth, ComponentID compID,
 int Morph::erosion(PelStorage *buff, unsigned int bitDepth, ComponentID compID, int numIter, int iter)
 {
   if (iter == numIter)
+  {
     return iter;
+  }
 
   unsigned int width      = buff->get(compID).width,
                height     = buff->get(compID).height;   // Width and Height of current frame
@@ -437,8 +456,10 @@ FGAnalyser::~FGAnalyser()
 }
 
 // initialize film grain parameters
-void FGAnalyser::init(const int width, const int height, const ChromaFormat inputChroma,
-                      const BitDepths &inputBitDepths, const bool doAnalysis[])
+void FGAnalyser::init(const int width, const int height, const int sourcePaddingWidth, const int sourcePaddingHeight,
+                      const InputColourSpaceConversion ipCSC, bool clipInputVideoToRec709Range, const ChromaFormat inputChroma,
+                      const BitDepths &inputBitDepths, const BitDepths &outputBitDepths, const int frameSkip, 
+                      const bool doAnalysis[], std::string filmGrainExternalMask, std::string filmGrainExternalDenoised)
 {
   m_log2ScaleFactor = 2;
   for (int i = 0; i < MAX_NUM_COMPONENT; i++)
@@ -446,8 +467,8 @@ void FGAnalyser::init(const int width, const int height, const ChromaFormat inpu
     m_compModel[i].presentFlag           = true;
     m_compModel[i].numModelValues        = 1;
     m_compModel[i].numIntensityIntervals = 1;
-    m_compModel[i].intensityValues.resize(MAX_ALLOWED_COMP_MODEL_PAIRS);
-    for (int j = 0; j < MAX_ALLOWED_COMP_MODEL_PAIRS; j++)
+    m_compModel[i].intensityValues.resize(MAX_NUM_INTENSITIES);
+    for (int j = 0; j < MAX_NUM_INTENSITIES; j++)
     {
       m_compModel[i].intensityValues[j].intensityIntervalLowerBound = 10;
       m_compModel[i].intensityValues[j].intensityIntervalUpperBound = 250;
@@ -462,7 +483,15 @@ void FGAnalyser::init(const int width, const int height, const ChromaFormat inpu
 
   // initialize picture parameters and create buffers
   m_chromaFormatIDC = inputChroma;
-  m_bitDepths       = inputBitDepths;
+  m_bitDepthsIn                 = inputBitDepths;
+  m_bitDepths                   = outputBitDepths;
+  m_sourcePadding[0]            = sourcePaddingWidth;
+  m_sourcePadding[1]            = sourcePaddingHeight;
+  m_ipCSC                       = ipCSC;
+  m_clipInputVideoToRec709Range = clipInputVideoToRec709Range;
+  m_frameSkip                   = frameSkip;
+  m_filmGrainExternalMask       = filmGrainExternalMask;
+  m_filmGrainExternalDenoised   = filmGrainExternalDenoised;
 
   int margin = m_edgeDetector.m_convWidthG / 2;   // set margin for padding for filtering
 
@@ -487,20 +516,50 @@ void FGAnalyser::init(const int width, const int height, const ChromaFormat inpu
 void FGAnalyser::initBufs(Picture *pic)
 {
   m_originalBuf->copyFrom(pic->getTrueOrigBuf());   // original is here
-  if (pic->m_isMctfFiltered)
+  PelStorage dummyPicBufferTO;                      // Only used temporary in yuvFrames.read
+  dummyPicBufferTO.create(pic->cs->area);
+  if (!m_filmGrainExternalDenoised.empty())         // read external denoised frame
   {
-    m_workingBuf->copyFrom(pic->m_bufs[PIC_FILTERED_ORIGINAL_FG]);   // filtered frame for film grain analysis is in here
+    VideoIOYuv yuvFrames;
+    yuvFrames.open(m_filmGrainExternalDenoised, false, m_bitDepthsIn.recon, m_bitDepthsIn.recon, m_bitDepths.recon);
+    yuvFrames.skipFrames(pic->getPOC() + m_frameSkip, m_workingBuf->Y().width - m_sourcePadding[0],
+                         m_workingBuf->Y().height - m_sourcePadding[1], m_chromaFormatIDC);
+    if (!yuvFrames.read(*m_workingBuf, dummyPicBufferTO, m_ipCSC, m_sourcePadding,
+                        m_chromaFormatIDC, m_clipInputVideoToRec709Range))
+    {
+      THROW("ERROR: EOF OR READ FAIL.\n");   // eof or read fail
+    }
+    yuvFrames.close();
   }
-  else
+  else   // use mctf denoised frame for film grain analysis. note: if mctf is used, it is different from mctf for encoding.
   {
-    THROW("ERROR: To estimate film grain parameters, you need to have filtered frame, e.g., MCTF filtered frame.\n");
+    m_workingBuf->copyFrom(pic->m_bufs[PIC_FILTERED_ORIGINAL_FG]);   // mctf filtered frame for film grain analysis is in here
+  }
+
+  if (!m_filmGrainExternalMask.empty())   // read external mask
+  {
+    VideoIOYuv yuvFrames;
+    yuvFrames.open(m_filmGrainExternalMask, false, m_bitDepthsIn.recon, m_bitDepthsIn.recon, m_bitDepths.recon);
+    yuvFrames.skipFrames(pic->getPOC() + m_frameSkip, m_maskBuf->Y().width - m_sourcePadding[0],
+                         m_maskBuf->Y().height - m_sourcePadding[1], m_chromaFormatIDC);
+    if (!yuvFrames.read(*m_maskBuf, dummyPicBufferTO, m_ipCSC, m_sourcePadding,
+                        m_chromaFormatIDC, m_clipInputVideoToRec709Range))
+    {
+      THROW("ERROR: EOF OR READ FAIL.\n");   // eof or read fail
+    }
+    yuvFrames.close();
+  }
+  else // find mask
+  {
+    findMask();
   }
 }
 
 // delete picture buffers
 void FGAnalyser::destroy()
 {
-  if (m_originalBuf != nullptr) {
+  if (m_originalBuf != nullptr)
+  {
     m_originalBuf->destroy();
     delete m_originalBuf;
     m_originalBuf = nullptr;
@@ -522,8 +581,6 @@ void FGAnalyser::destroy()
 // main functions for film grain analysis
 void FGAnalyser::estimate_grain(Picture *pic)
 {
-  // find mask
-  findMask();
 
   // estimate parameters
   estimate_grain_parameters();
@@ -560,7 +617,9 @@ void FGAnalyser::findMask()
     int         bitDepth  = m_bitDepths[channelId];
 
     if (!m_doAnalysis[compID])
+    {
       continue;
+    }
 
     // subsample original picture
     subsample(*m_workingBuf, *workingBufSubsampled2, compID, 2, padding);
@@ -569,12 +628,12 @@ void FGAnalyser::findMask()
     // full resolution
     m_edgeDetector.detect_edges(m_workingBuf, m_maskBuf, bitDepth, compID);
     suppressLowIntensity(*m_workingBuf, *m_maskBuf, bitDepth, compID);
-    m_morphOperation.dilation(m_maskBuf, bitDepth, compID, 1);
+    m_morphOperation.dilation(m_maskBuf, bitDepth, compID, 4);
 
     // subsampled 2
     m_edgeDetector.detect_edges(workingBufSubsampled2, maskSubsampled2, bitDepth, compID);
     suppressLowIntensity(*workingBufSubsampled2, *maskSubsampled2, bitDepth, compID);
-    m_morphOperation.dilation(maskSubsampled2, bitDepth, compID, 1);
+    m_morphOperation.dilation(maskSubsampled2, bitDepth, compID, 3);
 
     // upsample, combine maskBuf and maskUpsampled
     upsample(*maskSubsampled2, *maskUpsampled, compID, 2);
@@ -583,18 +642,17 @@ void FGAnalyser::findMask()
     // subsampled 4
     m_edgeDetector.detect_edges(workingBufSubsampled4, maskSubsampled4, bitDepth, compID);
     suppressLowIntensity(*workingBufSubsampled4, *maskSubsampled4, bitDepth, compID);
-    m_morphOperation.dilation(maskSubsampled4, bitDepth, compID, 1);
+    m_morphOperation.dilation(maskSubsampled4, bitDepth, compID, 2);
 
     // upsample, combine maskBuf and maskUpsampled
     upsample(*maskSubsampled4, *maskUpsampled, compID, 4);
     combineMasks(*m_maskBuf, *maskUpsampled, compID);
 
-    // final dilation to fill the holes + same number of erosion
+    // final dilation to fill the holes + erosion
     // m_morphOperation.erosion  (maskBuf, bitDepth, compID, 1);
     m_morphOperation.dilation(m_maskBuf, bitDepth, compID, 2);
     m_morphOperation.erosion(m_maskBuf, bitDepth, compID, 1);
   }
-
   workingBufSubsampled2->destroy();
   maskSubsampled2->destroy();
   workingBufSubsampled4->destroy();
@@ -629,7 +687,9 @@ void FGAnalyser::suppressLowIntensity(const PelStorage &buff1, PelStorage &buff2
     for (int j = 0; j < height; j++)
     {
       if (buff1.get(compID).at(i, j) < lowIntensityThreshold)
+      {
         buff2.get(compID).at(i, j) = maxIntensity;
+      }
     }
   }
 }
@@ -709,14 +769,6 @@ void FGAnalyser::combineMasks(PelStorage &buff1, PelStorage &buff2, ComponentID 
   }
 }
 
-int FGAnalyser::denoise(Picture *pic)
-{
-  if (pic->m_isMctfFiltered)
-    return 0;
-
-  // add custom denoising algorithm
-  return 1;
-}
 
 // estimate cut-off frequencies and scaling factors for different intensity intervals
 void FGAnalyser::estimate_grain_parameters()
@@ -747,7 +799,9 @@ void FGAnalyser::estimate_grain_parameters()
     ChannelType channelId = toChannelType(compID);
 
     if (!m_doAnalysis[compID])
+    {
       continue;
+    }
 
     unsigned int width       = m_workingBuf->getBuf(compID).width;   // Width of current frame
     unsigned int height      = m_workingBuf->getBuf(compID).height;   // Height of current frame
@@ -785,7 +839,9 @@ void FGAnalyser::estimate_grain_parameters()
               // collect all data for parameter estimation; mean and variance are caluclated on blockSize x blockSize blocks
               mean = meanVar(*m_workingBuf, blockSize, compID, i + k * blockSize, j + m * blockSize, false);
               var  = meanVar(*tmpBuff, blockSize, compID, i + k * blockSize, j + m * blockSize, true);
-
+              // regularize high variations; controls excessively fluctuating points
+              double tmp = 3.0 * pow((double)(var), .5) + .5;
+              var = (int)tmp;
               if (var < (MAX_REAL_SCALE << (bitDepth - BIT_DEPTH_8))) // limit data points to meaningful values. higher variance can be result of not perfect mask estimation (non-flat regions fall in estimation process)
               {
                 vec_mean.push_back(mean);   // mean of the filtered frame
@@ -811,7 +867,10 @@ void FGAnalyser::estimate_grain_parameters()
 void FGAnalyser::estimate_scaling_factors(std::vector<int> &data_x, std::vector<int> &data_y, unsigned int bitDepth, ComponentID compID)
 {
   if (!m_compModel[compID].presentFlag || data_x.size() < MIN_POINTS_FOR_INTENSITY_ESTIMATION)   // if cutoff frequencies are not estimated previously, do not proceed since presentFlag is set to false in a previous step
-    return;                                                                                      // also if there is no enough points to estimate film grain intensities, default or previously estimated parameters are used
+  {
+    return;   // also if there is no enough points to estimate film grain intensities, default or previously estimated
+              // parameters are used
+  }
 
   // estimate intensity regions
   std::vector<double> coeffs;
@@ -821,12 +880,13 @@ void FGAnalyser::estimate_scaling_factors(std::vector<int> &data_x, std::vector<
 
   // Fit the points with the curve. Quantization of the curve using Lloyd Max quantization.
   bool valid;
-  int  num_passes = 2;
-  for (int i = 0; i < num_passes; i++) // if num_passes = 2, filtering of the dataset points is performed in the second step
+  for (int i = 0; i < NUM_PASSES; i++)   // if num_passes = 2, filtering of the dataset points is performed
   {
     valid = fit_function(data_x, data_y, coeffs, scalingVec, ORDER, bitDepth, i);   // n-th order polynomial regression for scaling function estimation
     if (!valid)
+    {
       break;
+    }
   }
   if (valid)
   {
@@ -836,7 +896,9 @@ void FGAnalyser::estimate_scaling_factors(std::vector<int> &data_x, std::vector<
 
   // Based on quantized intervals, set intensity region and scaling parameter
   if (valid)   // if not valid, reuse previous parameters (for example, if var is all zero)
+  {
     setEstimatedParameters(quantVec, bitDepth, compID);
+  }
 }
 
 // Horizontal and Vertical cutoff frequencies estimation. Assumption is that for complete sequence there is only one set of the cut-off frequencies (implementation decision)
@@ -849,7 +911,9 @@ void FGAnalyser::estimate_cutoff_freq(const std::vector<PelMatrix> &blocks, Comp
 
   int num_blocks = (int) blocks.size();
   if (num_blocks < MIN_BLOCKS_FOR_CUTOFF_ESTIMATION)   // if there is no enough 64 x 64 blocks to estimate cut-off freq, skip cut-off freq estimation and use previous parameters
+  {
     return;
+  }
 
   // iterate over the block and find avarage block
   for (int x = 0; x < DATA_BASE_SIZE; x++)
@@ -902,10 +966,14 @@ void FGAnalyser::estimate_cutoff_freq(const std::vector<PelMatrix> &blocks, Comp
     }
 
     if (m_compModel[compID].intensityValues[0].compModelValue[1] != 8 || m_compModel[compID].intensityValues[0].compModelValue[2] != 8)   // default is 8
+    {
       m_compModel[compID].numModelValues++;
+    }
 
     if (m_compModel[compID].intensityValues[0].compModelValue[1] != m_compModel[compID].intensityValues[0].compModelValue[2])
+    {
       m_compModel[compID].numModelValues++;
+    }
   }
 }
 
@@ -923,7 +991,9 @@ int FGAnalyser::cutoff_frequency(std::vector<double> &mean)
 
   double target = 0;
   for (int j = 0; j < DATA_BASE_SIZE; j++)
+  {
     target += sum[j];
+  }
   target /= DATA_BASE_SIZE;
 
   // find final cut-off frequency
@@ -1044,35 +1114,24 @@ int FGAnalyser::count_edges(PelStorage &buffer, int windowSize, ComponentID comp
 // calulate mean and variance for windowSize x windowSize block
 int FGAnalyser::meanVar(PelStorage &buffer, int windowSize, ComponentID compID, int offsetX, int offsetY, bool getVar)
 {
-  int m = 0, v = 0;
-  int log2WindowsSize = floorLog2(windowSize);
+  double m = 0, v = 0;
 
   for (int x = 0; x < windowSize; x++)
   {
     for (int y = 0; y < windowSize; y++)
     {
       m += buffer.get(compID).at(offsetX + x, offsetY + y);
+      v += (buffer.get(compID).at(offsetX + x, offsetY + y) * buffer.get(compID).at(offsetX + x, offsetY + y));
     }
   }
-  m = (m + (1 << (log2WindowsSize + log2WindowsSize - 1))) >> (log2WindowsSize + log2WindowsSize);
 
+  m = m / (windowSize * windowSize);
   if (getVar)
   {
-    for (int x = 0; x < windowSize; x++)
-    {
-      for (int y = 0; y < windowSize; y++)
-      {
-        v +=
-          (buffer.get(compID).at(offsetX + x, offsetY + y) - m) * (buffer.get(compID).at(offsetX + x, offsetY + y) - m);
-      }
-    }
-    v = (v + (1 << (log2WindowsSize + log2WindowsSize - 1))) >> (log2WindowsSize + log2WindowsSize);
-    return v;
+    return (int)(v / (windowSize * windowSize) - m * m + .5);
   }
-  else
-  {
-    return m;
-  }
+
+  return (int)(m + .5);
 }
 
 // Fit data to a function using n-th order polynomial interpolation
@@ -1153,10 +1212,32 @@ bool FGAnalyser::fit_function(std::vector<int> &data_x, std::vector<int> &data_y
 
   // There needs to be at least ORDER+1 points to fit the function
   if (tmp_data_x.size() < (order + 1))
-    return false;   // if there is no enough blocks to estimate film grain parameters, default or previously estimated parameters are used
+  {
+    return false;   // if there is no enough blocks to estimate film grain parameters, default or previously estimated
+                    // parameters are used
+  }
 
-  if (second_pass)
-    extend_points(tmp_data_x, tmp_data_y, bitDepth);   // find the most left and the most right point, and extend edges
+  for (i = 0; i < tmp_data_x.size(); i++) // remove single points before extending and fitting
+  {
+    int check = 0;
+    for (j = -WINDOW; j <= WINDOW; j++)
+    {
+      int idx = i + j;
+      if (idx >= 0 && idx < tmp_data_x.size() && j != 0)
+      {
+        check += abs(tmp_data_x[i] / INTERVAL_SIZE - tmp_data_x[idx] / INTERVAL_SIZE) <= WINDOW ? 1 : 0;
+      }
+    }
+
+    if (check < NBRS)
+    {
+      tmp_data_x.erase(tmp_data_x.begin() + i);
+      tmp_data_y.erase(tmp_data_y.begin() + i);
+      i--;
+    }
+  }
+
+  extend_points(tmp_data_x, tmp_data_y, bitDepth);   // find the most left and the most right point, and extend edges
 
   CHECK(tmp_data_x.size() > MAXPAIRS, "Maximum dataset size exceeded.");
 
@@ -1168,13 +1249,21 @@ bool FGAnalyser::fit_function(std::vector<int> &data_x, std::vector<int> &data_y
   for (i = 0; i < tmp_data_x.size(); i++)
   {
     if (tmp_data_x[i] < xmin)
+    {
       xmin = tmp_data_x[i];
+    }
     if (tmp_data_x[i] > xmax)
+    {
       xmax = tmp_data_x[i];
+    }
     if (tmp_data_y[i] < ymin)
+    {
       ymin = tmp_data_y[i];
+    }
     if (tmp_data_y[i] > ymax)
+    {
       ymax = tmp_data_y[i];
+    }
   }
 
   long double xlow = xmax;
@@ -1204,24 +1293,40 @@ bool FGAnalyser::fit_function(std::vector<int> &data_x, std::vector<int> &data_y
   for (i = 1; i <= data_pairs; i++)
   {
     if (data_array[0][i] < xlow && data_array[0][i] != 0)
+    {
       xlow = data_array[0][i];
+    }
     if (data_array[1][i] < ylow && data_array[1][i] != 0)
+    {
       ylow = data_array[1][i];
+    }
   }
 
   if (xlow < .001 && xmax < 1000)
+  {
     xscale = 1 / xlow;
+  }
   else if (xmax > 1000 && xlow > .001)
+  {
     xscale = 1 / xmax;
+  }
   else
+  {
     xscale = 1;
+  }
 
   if (ylow < .001 && ymax < 1000)
+  {
     yscale = 1 / ylow;
+  }
   else if (ymax > 1000 && ylow > .001)
+  {
     yscale = 1 / ymax;
+  }
   else
+  {
     yscale = 1;
+  }
 
   // initialise array variables
   for (i = 0; i <= MAXPAIRS; i++)
@@ -1230,11 +1335,15 @@ bool FGAnalyser::fit_function(std::vector<int> &data_x, std::vector<int> &data_y
     C[i] = 0;
     S[i] = 0;
     for (j = 0; j < MAXPAIRS; j++)
+    {
       a[i][j] = 0;
+    }
   }
 
   for (i = 0; i <= MAXORDER; i++)
+  {
     polycoefs[i] = 0;
+  }
 
   Y1 = 0;
   for (j = 1; j <= data_pairs; j++)
@@ -1243,20 +1352,28 @@ bool FGAnalyser::fit_function(std::vector<int> &data_x, std::vector<int> &data_y
     {
       B[i] = B[i] + data_array[1][j] * yscale * ldpow(data_array[0][j] * xscale, i);
       if (B[i] == std::numeric_limits<long double>::max())
+      {
         return false;
+      }
       for (k = 1; k <= order; k++)
       {
         a[i][k] = a[i][k] + ldpow(data_array[0][j] * xscale, (i + k));
         if (a[i][k] == std::numeric_limits<long double>::max())
+        {
           return false;
+        }
       }
       S[i] = S[i] + ldpow(data_array[0][j] * xscale, i);
       if (S[i] == std::numeric_limits<long double>::max())
+      {
         return false;
+      }
     }
     Y1 = Y1 + data_array[1][j] * yscale;
     if (Y1 == std::numeric_limits<long double>::max())
+    {
       return false;
+    }
   }
 
   for (i = 1; i <= order; i++)
@@ -1265,11 +1382,15 @@ bool FGAnalyser::fit_function(std::vector<int> &data_x, std::vector<int> &data_y
     {
       a[i][j] = a[i][j] - S[i] * S[j] / (long double) data_pairs;
       if (a[i][j] == std::numeric_limits<long double>::max())
+      {
         return false;
+      }
     }
     B[i] = B[i] - Y1 * S[i] / (long double) data_pairs;
     if (B[i] == std::numeric_limits<long double>::max())
+    {
       return false;
+    }
   }
 
   for (k = 1; k <= order; k++)
@@ -1286,33 +1407,43 @@ bool FGAnalyser::fit_function(std::vector<int> &data_x, std::vector<int> &data_y
       }
     }
     if (A1 == 0)
-      return false;
-    if (R == k)
-      goto polfit1;
-    for (j = k; j <= order; j++)
     {
-      x1      = a[R][j];
-      a[R][j] = a[k][j];
-      a[k][j] = x1;
+      return false;
     }
-    x1   = B[R];
-    B[R] = B[k];
-    B[k] = x1;
-  polfit1:
+    if (R != k)
+    {
+      for (j = k; j <= order; j++)
+      {
+        x1      = a[R][j];
+        a[R][j] = a[k][j];
+        a[k][j] = x1;
+      }
+      x1   = B[R];
+      B[R] = B[k];
+      B[k] = x1;
+    }
     for (i = k; i <= order; i++)
     {
       m = a[i][k];
       for (j = k; j <= order; j++)
       {
         if (i == k)
+        {
           a[i][j] = a[i][j] / m;
+        }
         else
+        {
           a[i][j] = a[i][j] - m * a[k][j];
+        }
       }
       if (i == k)
+      {
         B[i] = B[i] / m;
+      }
       else
+      {
         B[i] = B[i] - m * B[k];
+      }
     }
   }
 
@@ -1325,7 +1456,9 @@ bool FGAnalyser::fit_function(std::vector<int> &data_x, std::vector<int> &data_y
     {
       S1 = S1 + a[i][j] * polycoefs[j];
       if (S1 == std::numeric_limits<long double>::max())
+      {
         return false;
+      }
     }
     polycoefs[i] = B[i] - S1;
   }
@@ -1335,14 +1468,20 @@ bool FGAnalyser::fit_function(std::vector<int> &data_x, std::vector<int> &data_y
   {
     S1 = S1 + polycoefs[i] * S[i] / (long double) data_pairs;
     if (S1 == std::numeric_limits<long double>::max())
+    {
       return false;
+    }
   }
   polycoefs[0] = (Y1 / (long double) data_pairs - S1);
 
   // zero all coeficient values smaller than +/- .00000000001 (avoids -0)
   for (i = 0; i <= order; i++)
+  {
     if (fabsl(polycoefs[i] * 100000000000) < 1)
+    {
       polycoefs[i] = 0;
+    }
+  }
 
   // rescale parameters
   for (i = 0; i <= order; i++)
@@ -1385,34 +1524,50 @@ void FGAnalyser::avg_scaling_vec(std::vector<double> &scalingVec, ComponentID co
   if (isFirstScalingEst[compID])
   {
     for (int i = xmin; i <= xmax; i++)
-      scalingVecAvg[compID][i] = scalingVec[i-xmin];
+    {
+      scalingVecAvg[compID][i] = scalingVec[i - xmin];
+    }
 
     isFirstScalingEst[compID] = false;
   }
   else
   {
     for (int i = 0; i < scalingVec.size(); i++)
+    {
       scalingVecAvg[compID][i + xmin] += scalingVec[i];
+    }
     for (int i = 0; i < scalingVecAvg[compID].size(); i++)
+    {
       scalingVecAvg[compID][i] /= 2;
+    }
   }
 
   // re-init scaling vec and add new min and max to be used in other functions
   int index = 0;
   for (; index < scalingVecAvg[compID].size(); index++)
+  {
     if (scalingVecAvg[compID][index])
+    {
       break;
+    }
+  }
   xmin = index;
 
   index = (int) scalingVecAvg[compID].size() - 1;
   for (; index >=0 ; index--)
+  {
     if (scalingVecAvg[compID][index])
+    {
       break;
+    }
+  }
   xmax = index;
 
   scalingVec.resize(xmax - xmin + 1);
   for (int i = xmin; i <= xmax; i++)
-    scalingVec[i-xmin] = scalingVecAvg[compID][i];
+  {
+    scalingVec[i - xmin] = scalingVecAvg[compID][i];
+  }
 
   scalingVec.push_back(xmax);
   scalingVec.push_back(xmin);
@@ -1445,9 +1600,13 @@ bool FGAnalyser::lloyd_max(std::vector<double> &scalingVec, std::vector<int> &qu
   for (int i = 0; i < scalingVec.size(); i++)
   {
     if (scalingVec[i] < ymin)
+    {
       ymin = scalingVec[i];
+    }
     if (scalingVec[i] > ymax)
+    {
       ymax = scalingVec[i];
+    }
   }
 
   init_training = (ymax - ymin) / numQuantizedLevels;
@@ -1476,9 +1635,13 @@ bool FGAnalyser::lloyd_max(std::vector<double> &scalingVec, std::vector<int> &qu
 
   double tolerance2 = std::numeric_limits<double>::epsilon() * ymax;
   if (distortion > tolerance2)
+  {
     rel_distor = abs(distortion - last_distor) / distortion;
+  }
   else
+  {
     rel_distor = distortion;
+  }
 
   // optimization: find optimal codebook and partition
   while ((rel_distor > tolerance) && (rel_distor > tolerance2))
@@ -1577,15 +1740,21 @@ bool FGAnalyser::lloyd_max(std::vector<double> &scalingVec, std::vector<int> &qu
     quantize(scalingVec, tmpVec, distortion, partition, codebook);
 
     if (distortion > tolerance2)
+    {
       rel_distor = abs(distortion - last_distor) / distortion;
+    }
     else
+    {
       rel_distor = distortion;
+    }
   }
 
   // fill the final quantized vector
   quantizedVec.resize((int) (1 << bitDepth), 0);
   for (int i = 0; i < tmpVec.size(); i++)
+  {
     quantizedVec[i + xmin] = Clip3(0, MAX_STANDARD_DEVIATION << (bitDepth - BIT_DEPTH_8), (int) (tmpVec[i] + .5));
+  }
 
   return true;
 }
@@ -1652,7 +1821,9 @@ void FGAnalyser::setEstimatedParameters(std::vector<int> &quantizedVec, unsigned
         finalIntervalsandScalingFactors[1][i - 1] = finalIntervalsandScalingFactors[1][i];
         finalIntervalsandScalingFactors[2][i - 1] = newScale;
         for (int j = 0; j < 3; j++)
+        {
           finalIntervalsandScalingFactors[j].erase(finalIntervalsandScalingFactors[j].begin() + i);
+        }
         i--;
       }
       else   // merge with right
@@ -1663,7 +1834,9 @@ void FGAnalyser::setEstimatedParameters(std::vector<int> &quantizedVec, unsigned
         finalIntervalsandScalingFactors[1][i] = finalIntervalsandScalingFactors[1][i + 1];
         finalIntervalsandScalingFactors[2][i] = newScale;
         for (int j = 0; j < 3; j++)
+        {
           finalIntervalsandScalingFactors[j].erase(finalIntervalsandScalingFactors[j].begin() + i + 1);
+        }
         i--;
       }
     }
@@ -1686,73 +1859,11 @@ void FGAnalyser::setEstimatedParameters(std::vector<int> &quantizedVec, unsigned
     return;
   }
 
-  // if number of intervals is larger than 10, find smallest interval and merge it with the closest one
-  while (m_compModel[compID].numIntensityIntervals > 10)
-  {
-    int diff           = finalIntervalsandScalingFactors[1][0] - finalIntervalsandScalingFactors[0][0];
-    int minIntervalIdx = 0;
-
-    for (int i = 1; i < finalIntervalsandScalingFactors[2].size(); i++)
-    {
-      if (finalIntervalsandScalingFactors[2][i] != 0)
-      {
-        int tmp = finalIntervalsandScalingFactors[1][i] - finalIntervalsandScalingFactors[0][i];
-        if (tmp < diff)
-        {
-          minIntervalIdx = i;
-          diff           = tmp;
-        }
-      }
-    }
-
-    int diffRight = (minIntervalIdx == (finalIntervalsandScalingFactors[2].size() - 1))
-                        || (finalIntervalsandScalingFactors[2][minIntervalIdx + 1] == 0)
-                      ? std::numeric_limits<int>::max()
-                      : abs(finalIntervalsandScalingFactors[2][minIntervalIdx] - finalIntervalsandScalingFactors[2][minIntervalIdx + 1]);
-    int diffLeft = (minIntervalIdx == 0) || (finalIntervalsandScalingFactors[2][minIntervalIdx - 1] == 0)
-                     ? std::numeric_limits<int>::max()
-                     : abs(finalIntervalsandScalingFactors[2][minIntervalIdx] - finalIntervalsandScalingFactors[2][minIntervalIdx - 1]);
-
-    // merge with left or right interval
-    if (diffLeft < diffRight)
-    {
-      int tmp1 =
-        finalIntervalsandScalingFactors[1][minIntervalIdx - 1] - finalIntervalsandScalingFactors[0][minIntervalIdx - 1];
-      int tmp2 =
-        finalIntervalsandScalingFactors[1][minIntervalIdx] - finalIntervalsandScalingFactors[0][minIntervalIdx];
-
-      int newScale = (tmp1 * finalIntervalsandScalingFactors[2][minIntervalIdx - 1]
-                      + tmp2 * finalIntervalsandScalingFactors[2][minIntervalIdx])
-                     / (tmp1 + tmp2);
-
-      finalIntervalsandScalingFactors[1][minIntervalIdx - 1] = finalIntervalsandScalingFactors[1][minIntervalIdx];
-      finalIntervalsandScalingFactors[2][minIntervalIdx - 1] = newScale;
-      for (int i = 0; i < 3; i++)
-        finalIntervalsandScalingFactors[i].erase(finalIntervalsandScalingFactors[i].begin() + minIntervalIdx);
-    }
-    else
-    {
-      int tmp1 =
-        finalIntervalsandScalingFactors[1][minIntervalIdx + 1] - finalIntervalsandScalingFactors[0][minIntervalIdx + 1];
-      int tmp2 =
-        finalIntervalsandScalingFactors[1][minIntervalIdx] - finalIntervalsandScalingFactors[0][minIntervalIdx];
-
-      int newScale = (tmp1 * finalIntervalsandScalingFactors[2][minIntervalIdx + 1]
-                      + tmp2 * finalIntervalsandScalingFactors[2][minIntervalIdx])
-                     / (tmp1 + tmp2);
-
-      finalIntervalsandScalingFactors[1][minIntervalIdx] = finalIntervalsandScalingFactors[1][minIntervalIdx + 1];
-      finalIntervalsandScalingFactors[2][minIntervalIdx] = newScale;
-      for (int i = 0; i < 3; i++)
-        finalIntervalsandScalingFactors[i].erase(finalIntervalsandScalingFactors[i].begin() + minIntervalIdx + 1);
-    }
-
-    m_compModel[compID].numIntensityIntervals--;
-  }
 
   // set final interval boundaries and scaling factors. check if some interval has scaling factor 0, and do not encode
   // them within SEI.
-  for (int i = 0, j = 0; i < finalIntervalsandScalingFactors[2].size(); i++)
+  int j = 0;
+  for (int i = 0; i < finalIntervalsandScalingFactors[2].size(); i++)
   {
     if (finalIntervalsandScalingFactors[2][i] != 0)
     {
@@ -1764,6 +1875,7 @@ void FGAnalyser::setEstimatedParameters(std::vector<int> &quantizedVec, unsigned
       j++;
     }
   }
+  CHECK(j != m_compModel[compID].numIntensityIntervals, "Check film grain intensity levels");
 }
 
 long double FGAnalyser::ldpow(long double n, unsigned p)
@@ -1772,7 +1884,9 @@ long double FGAnalyser::ldpow(long double n, unsigned p)
   unsigned    i;
 
   for (i = 0; i < p; i++)
+  {
     x = x * n;
+  }
 
   return x;
 }
@@ -1819,7 +1933,9 @@ void FGAnalyser::confirm_intervals(std::vector<std::vector<int>> &parameters)
   for (int i = 0; i < tmp.size() - 1; i++)
   {
     if (tmp[i] == tmp[i + 1])
+    {
       tmp[i + 1]++;
+    }
   }
   for (int i = 0; i < parameters[2].size(); i++)
   {
@@ -1851,21 +1967,34 @@ void FGAnalyser::extend_points(std::vector<int> &data_x, std::vector<int> &data_
   // extend points to the left
   int    step  = POINT_STEP;
   double scale = POINT_SCALE;
-  while (xmin >= step && ymin > 1)
+  int num_extra_point_left  = MAX_NUM_POINT_TO_EXTEND;
+  int num_extra_point_right = MAX_NUM_POINT_TO_EXTEND;
+  while (xmin >= step && ymin > 1 && num_extra_point_left > 0)
   {
     xmin -= step;
     ymin = static_cast<int>(ymin / scale);
     data_x.push_back(xmin);
     data_y.push_back(ymin);
+    num_extra_point_left--;
   }
 
   // extend points to the right
-  while (xmax + step <= ((1 << bitDepth) - 1) && ymax > 1)
+  while (xmax + step <= ((1 << bitDepth) - 1) && ymax > 1 && num_extra_point_right > 0)
   {
     xmax += step;
     ymax = static_cast<int>(ymax / scale);
     data_x.push_back(xmax);
     data_y.push_back(ymax);
+    num_extra_point_right--;
+  }
+  for (int i = 0; i < data_x.size(); i++)
+  {
+    if (data_x[i] < MIN_INTENSITY || data_x[i] > MAX_INTENSITY)
+    {
+      data_x.erase(data_x.begin() + i);
+      data_y.erase(data_y.begin() + i);
+      i--;
+    }
   }
 }
 

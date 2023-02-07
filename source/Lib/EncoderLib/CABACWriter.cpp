@@ -875,7 +875,7 @@ void CABACWriter::cu_bcw_flag(const CodingUnit& cu)
   const uint8_t bcwCodingIdx = (uint8_t)g_BcwCodingOrder[CU::getValidBcwIdx(cu)];
 
   const int32_t numBcw = (cu.slice->getCheckLDC()) ? 5 : 3;
-  m_BinEncoder.encodeBin((bcwCodingIdx == 0 ? 0 : 1), Ctx::BcwIdx(0));
+  m_BinEncoder.encodeBin((bcwCodingIdx == 0 ? 0 : 1), Ctx::bcwIdx(0));
   if(numBcw > 2 && bcwCodingIdx != 0)
   {
     const uint32_t prefixNumBits = numBcw - 2;
@@ -897,7 +897,7 @@ void CABACWriter::cu_bcw_flag(const CodingUnit& cu)
     }
   }
 
-  DTRACE(g_trace_ctx, D_SYNTAX, "cu_bcw_flag() bcw_idx=%d\n", cu.BcwIdx ? 1 : 0);
+  DTRACE(g_trace_ctx, D_SYNTAX, "cu_bcw_flag() bcw_idx=%d\n", cu.bcwIdx ? 1 : 0);
 }
 
 void CABACWriter::xWriteTruncBinCode(uint32_t symbol, uint32_t maxSymbol)
@@ -942,7 +942,7 @@ void CABACWriter::extend_ref_line(const PredictionUnit& pu)
 {
 
   const CodingUnit& cu = *pu.cu;
-  if( !cu.Y().valid() || cu.predMode != MODE_INTRA || !isLuma( cu.chType ) || cu.bdpcmMode )
+  if (!cu.Y().valid() || !CU::isIntra(cu) || !isLuma(cu.chType) || cu.bdpcmMode)
   {
     return;
   }
@@ -968,7 +968,7 @@ void CABACWriter::extend_ref_line(const PredictionUnit& pu)
 
 void CABACWriter::extend_ref_line(const CodingUnit& cu)
 {
-  if ( !cu.Y().valid() || cu.predMode != MODE_INTRA || !isLuma(cu.chType) || cu.bdpcmMode )
+  if (!cu.Y().valid() || !CU::isIntra(cu) || !isLuma(cu.chType) || cu.bdpcmMode)
   {
     return;
   }
@@ -1948,8 +1948,8 @@ void CABACWriter::imv_mode( const CodingUnit& cu )
     return;
   }
 
-  bool bNonZeroMvd = CU::hasSubCUNonZeroMVd( cu );
-  if( !bNonZeroMvd )
+  bool nonZeroMvd = CU::hasSubCUNonZeroMVd(cu);
+  if (!nonZeroMvd)
   {
     return;
   }
@@ -2061,7 +2061,7 @@ void CABACWriter::merge_idx( const PredictionUnit& pu )
       return;
     }
     int numCandminus1;
-    if (pu.cu->predMode == MODE_IBC)
+    if (CU::isIBC(*pu.cu))
     {
       numCandminus1 = int(pu.cs->sps->getMaxNumIBCMergeCand()) - 1;
     }
@@ -2459,7 +2459,8 @@ void CABACWriter::transform_unit( const TransformUnit& tu, CUCtx& cuCtx, Partiti
     }
     else
     {
-      bool lumaCbfIsInferredACT = (cu.colorTransform && cu.predMode == MODE_INTRA && trDepth == 0 && !chromaCbfs.sigChroma(area.chromaFormat));
+      bool lumaCbfIsInferredACT =
+        (cu.colorTransform && CU::isIntra(cu) && trDepth == 0 && !chromaCbfs.sigChroma(area.chromaFormat));
       CHECK(lumaCbfIsInferredACT && !TU::getCbfAtDepth(tu, COMPONENT_Y, trDepth), "adaptive color transform cannot have all zero coefficients");
       bool lastCbfIsInferred    = lumaCbfIsInferredACT; // ISP and ACT are mutually exclusive
       bool previousCbf          = false;
@@ -2953,8 +2954,8 @@ void CABACWriter::residual_coding_subblock( CoeffCodingContext& cctx, const TCoe
 
   for( ; nextSigPos >= minSubPos && remRegBins >= 4; nextSigPos-- )
   {
-    TCoeff    Coeff      = coeff[ cctx.blockPos( nextSigPos ) ];
-    unsigned  sigFlag    = ( Coeff != 0 );
+    TCoeff   coeffVal = coeff[cctx.blockPos(nextSigPos)];
+    unsigned sigFlag  = (coeffVal != 0);
     if( numNonZero || nextSigPos != inferSigPos )
     {
       const unsigned sigCtxId = cctx.sigCtxIdAbs( nextSigPos, coeff, state );
@@ -2974,13 +2975,13 @@ void CABACWriter::residual_coding_subblock( CoeffCodingContext& cctx, const TCoe
       numNonZero++;
       firstNZPos  = nextSigPos;
       lastNZPos   = std::max<int>( lastNZPos, nextSigPos );
-      remAbsLevel = abs( Coeff ) - 1;
+      remAbsLevel = abs(coeffVal) - 1;
 
       if (nextSigPos != cctx.scanPosLast())
       {
         signPattern <<= 1;
       }
-      if (Coeff < 0)
+      if (coeffVal < 0)
       {
         signPattern++;
       }
@@ -3005,7 +3006,7 @@ void CABACWriter::residual_coding_subblock( CoeffCodingContext& cctx, const TCoe
       }
     }
 
-    state = ( stateTransTable >> ((state<<2)+((Coeff&1)<<1)) ) & 3;
+    state = (stateTransTable >> ((state << 2) + ((coeffVal & 1) << 1))) & 3;
   }
   firstPosMode2 = nextSigPos;
   cctx.regBinLimit = remRegBins;
@@ -3036,8 +3037,8 @@ void CABACWriter::residual_coding_subblock( CoeffCodingContext& cctx, const TCoe
   //===== coeff bypass ====
   for( int scanPos = firstPosMode2; scanPos >= minSubPos; scanPos-- )
   {
-    TCoeff    Coeff     = coeff[ cctx.blockPos( scanPos ) ];
-    unsigned    absLevel  = (unsigned) abs( Coeff );
+    TCoeff      coeffVal  = coeff[cctx.blockPos(scanPos)];
+    unsigned    absLevel  = (unsigned) abs(coeffVal);
     int rice = (cctx.*(cctx.deriveRiceRRC))(scanPos, coeff, 0);
     int         pos0      = g_goRicePosCoeff0(state, rice);
     unsigned  rem       = ( absLevel == 0 ? pos0 : absLevel <= pos0 ? absLevel-1 : absLevel );
@@ -3057,7 +3058,7 @@ void CABACWriter::residual_coding_subblock( CoeffCodingContext& cctx, const TCoe
       firstNZPos = scanPos;
       lastNZPos   = std::max<int>( lastNZPos, scanPos );
       signPattern <<= 1;
-      if (Coeff < 0)
+      if (coeffVal < 0)
       {
         signPattern++;
       }
@@ -3159,8 +3160,8 @@ void CABACWriter::residual_coding_subblockTS( CoeffCodingContext& cctx, const TC
   int lastScanPosPass2 = -1;
   for (; nextSigPos <= minSubPos && cctx.numCtxBins() >= 4; nextSigPos++)
   {
-    TCoeff    Coeff      = coeff[ cctx.blockPos( nextSigPos ) ];
-    unsigned  sigFlag    = ( Coeff != 0 );
+    TCoeff   coeffVal = coeff[cctx.blockPos(nextSigPos)];
+    unsigned sigFlag  = (coeffVal != 0);
     if( numNonZero || nextSigPos != inferSigPos )
     {
       const unsigned sigCtxId = cctx.sigCtxIdAbsTS(nextSigPos, coeff);
@@ -3172,13 +3173,13 @@ void CABACWriter::residual_coding_subblockTS( CoeffCodingContext& cctx, const TC
     if( sigFlag )
     {
       //===== encode sign's =====
-      int sign = Coeff < 0;
+      int            sign      = coeffVal < 0;
       const unsigned signCtxId = cctx.signCtxIdAbsTS(nextSigPos, coeff, cctx.bdpcm());
       m_BinEncoder.encodeBin(sign, signCtxId);
       cctx.decimateNumCtxBins(1);
       numNonZero++;
       cctx.neighTS(rightPixel, belowPixel, nextSigPos, coeff);
-      modAbsCoeff = cctx.deriveModCoeff(rightPixel, belowPixel, abs(Coeff), cctx.bdpcm());
+      modAbsCoeff = cctx.deriveModCoeff(rightPixel, belowPixel, abs(coeffVal), cctx.bdpcm());
       remAbsLevel = modAbsCoeff - 1;
 
       unsigned gt1 = !!remAbsLevel;
@@ -3212,7 +3213,8 @@ void CABACWriter::residual_coding_subblockTS( CoeffCodingContext& cctx, const TC
       {
         unsigned gt2 = (absLevel >= (cutoffVal + 2));
           m_BinEncoder.encodeBin(gt2, cctx.greaterXCtxIdAbsTS(cutoffVal >> 1));
-          DTRACE(g_trace_ctx, D_SYNTAX_RESI, "ts_gt%d_flag() bin=%d ctx=%d sp=%d coeff=%d\n", i, gt2, cctx.greaterXCtxIdAbsTS(cutoffVal >> 1), scanPos, min<int>(absLevel, cutoffVal + 2));
+          DTRACE(g_trace_ctx, D_SYNTAX_RESI, "ts_gt%d_flag() bin=%d ctx=%d sp=%d coeff=%d\n", i, gt2,
+                 cctx.greaterXCtxIdAbsTS(cutoffVal >> 1), scanPos, std::min<int>(absLevel, cutoffVal + 2));
           cctx.decimateNumCtxBins(1);
       }
       cutoffVal += 2;

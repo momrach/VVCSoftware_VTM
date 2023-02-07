@@ -313,10 +313,6 @@ void SEIFilmGrainSynthesizer::grainSynthesizeAndBlend(PelStorage* pGrainBuf, boo
     offsetsArr[compCtr] = new uint32_t[maxNumBlocks];
   }
 
-  /*decComp[0] = pGrainBuf->getOrigin(COMPONENT_Y);
-  decComp[1] = pGrainBuf->getOrigin(COMPONENT_Cb);
-  decComp[2] = pGrainBuf->getOrigin(COMPONENT_Cb);*/
-
   decComp[0] = pGrainBuf->bufs[0].buf;
   decComp[1] = pGrainBuf->bufs[1].buf;
   decComp[2] = pGrainBuf->bufs[2].buf;
@@ -1065,7 +1061,7 @@ uint32_t SEIFilmGrainSynthesizer::fgsSimulationBlending_8x8(fgsProcessArgs *inAr
     }
   }
 
-  delete grainStripe;
+  delete [] grainStripe;
   return FGS_SUCCESS;
 }
 
@@ -1165,7 +1161,7 @@ uint32_t SEIFilmGrainSynthesizer::fgsSimulationBlending_16x16(fgsProcessArgs *in
     }
   }
 
-  delete grainStripe;
+  delete [] grainStripe;
   return FGS_SUCCESS;
 }
 
@@ -1259,7 +1255,7 @@ uint32_t SEIFilmGrainSynthesizer::fgsSimulationBlending_32x32(fgsProcessArgs *in
     }
   }
 
-  delete grainStripe;
+  delete [] grainStripe;
   return FGS_SUCCESS;
 }
 

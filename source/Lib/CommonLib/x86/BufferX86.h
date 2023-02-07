@@ -344,8 +344,10 @@ void calcBIOSums_SSE(const Pel* srcY0Tmp, const Pel* srcY1Tmp, Pel* gradX0, Pel*
   *sumSignGY_GX  = _mm_cvtsi128_si32(sumSignGyGxTmp);
 }
 
-template< X86_VEXT vext >
-void applyPROF_SSE(Pel* dstPel, int dstStride, const Pel* srcPel, int srcStride, int width, int height, const Pel* gradX, const Pel* gradY, int gradStride, const int* dMvX, const int* dMvY, int dMvStride, const bool& bi, int shiftNum, Pel offset, const ClpRng& clpRng)
+template<X86_VEXT vext>
+void applyPROF_SSE(Pel *dstPel, int dstStride, const Pel *srcPel, int srcStride, int width, int height,
+                   const Pel *gradX, const Pel *gradY, int gradStride, const int *dMvX, const int *dMvY, int dMvStride,
+                   const bool bi, int shiftNum, Pel offset, const ClpRng &clpRng)
 {
   CHECKD((width & 3), "block width error!");
 
@@ -812,8 +814,10 @@ void addBIOAvg4HBD_SIMD(const Pel* src0, int src0Stride, const Pel* src1, int sr
   }
 }
 
-template< X86_VEXT vext >
-void applyPROFHBD_SIMD(Pel* dstPel, int dstStride, const Pel* srcPel, int srcStride, int width, int height, const Pel* gradX, const Pel* gradY, int gradStride, const int* dMvX, const int* dMvY, int dMvStride, const bool& bi, int shiftNum, Pel offset, const ClpRng& clpRng)
+template<X86_VEXT vext>
+void applyPROFHBD_SIMD(Pel *dstPel, int dstStride, const Pel *srcPel, int srcStride, int width, int height,
+                       const Pel *gradX, const Pel *gradY, int gradStride, const int *dMvX, const int *dMvY,
+                       int dMvStride, const bool bi, int shiftNum, Pel offset, const ClpRng &clpRng)
 {
   CHECKD((width & 3), "block width error!");
   const int dILimit = 1 << std::max<int>(clpRng.bd + 1, 13);
@@ -918,27 +922,7 @@ void applyPROFHBD_SIMD(Pel* dstPel, int dstStride, const Pel* srcPel, int srcStr
 template< X86_VEXT vext >
 void roundIntVector_SIMD(int* v, int size, unsigned int nShift, const int dmvLimit)
 {
-  CHECKD(size % 16 != 0, "Size must be multiple of 16!");
-#ifdef USE_AVX512
-  if (vext >= AVX512 && size >= 16)
-  {
-    __m512i dMvMin = _mm256_set1_epi32(-dmvLimit);
-    __m512i dMvMax = _mm256_set1_epi32( dmvLimit );
-    __m512i nOffset = _mm512_set1_epi32((1 << (nShift - 1)));
-    __m512i vones = _mm512_set1_epi32(1);
-    __m512i vzero = _mm512_setzero_si512();
-    for (int i = 0; i < size; i += 16, v += 16)
-    {
-      __m512i src = _mm512_loadu_si512(v);
-      __mmask16 mask = _mm512_cmpge_epi32_mask(src, vzero);
-      src = __mm512_add_epi32(src, nOffset);
-      __mm512i dst = _mm512_srai_epi32(_mm512_mask_sub_epi32(src, mask, src, vones), nShift);
-      dst = _mm512_min_epi32(dMvMax, _mm512_max_epi32(dMvMin, dst));
-      _mm512_storeu_si512(v, dst);
-    }
-  }
-  else
-#endif
+  CHECKD(size % 8 != 0, "Size must be multiple of 8");
 #ifdef USE_AVX2
   if (vext >= AVX2 && size >= 8)
   {
@@ -1210,8 +1194,8 @@ template< X86_VEXT vext, int W >
 void removeWeightHighFreq_SSE(int16_t* src0, int src0Stride, const int16_t* src1, int src1Stride, int width, int height, int shift, int bcwWeight)
 {
   int normalizer = ((1 << 16) + (bcwWeight>0 ? (bcwWeight >> 1) : -(bcwWeight >> 1))) / bcwWeight;
-  int weight0    = normalizer * (1 << g_BcwLog2WeightBase);
-  int weight1 = (g_BcwWeightBase - bcwWeight)*normalizer;
+  int weight0    = normalizer * (1 << g_bcwLog2WeightBase);
+  int weight1    = (g_bcwWeightBase - bcwWeight) * normalizer;
   int offset = 1 << (shift - 1);
   if (W == 8)
   {
@@ -1582,8 +1566,8 @@ void removeWeightHighFreq_HBD_SIMD(Pel* src0, int src0Stride, const Pel* src1, i
   CHECK((width & 3), "the function only supports width multiple of 4");
 
   int normalizer = ((1 << 16) + (bcwWeight > 0 ? (bcwWeight >> 1) : -(bcwWeight >> 1))) / bcwWeight;
-  int weight0 = normalizer << g_BcwLog2WeightBase;
-  int weight1 = (g_BcwWeightBase - bcwWeight)*normalizer;
+  int              weight0    = normalizer << g_bcwLog2WeightBase;
+  int              weight1    = (g_bcwWeightBase - bcwWeight) * normalizer;
   Intermediate_Int offset = Intermediate_Int(1) << (shift - 1);
 
 #ifdef USE_AVX2

@@ -52,20 +52,16 @@
 // ====================================================================================================================
 
 InterPrediction::InterPrediction()
-:
-  m_currChromaFormat( NUM_CHROMA_FORMAT )
-, m_maxCompIDToPred ( MAX_NUM_COMPONENT )
-, m_pcRdCost        ( nullptr )
-, m_storedMv        ( nullptr )
-, m_skipPROF (false)
-, m_encOnly  (false)
-, m_isBi     (false)
-, m_gradX0(nullptr)
-, m_gradY0(nullptr)
-, m_gradX1(nullptr)
-, m_gradY1(nullptr)
-, m_subPuMC(false)
-, m_IBCBufferWidth(0)
+  : m_currChromaFormat(NUM_CHROMA_FORMAT)
+  , m_maxCompIDToPred(MAX_NUM_COMPONENT)
+  , m_pcRdCost(nullptr)
+  , m_storedMv(nullptr)
+  , m_gradX0(nullptr)
+  , m_gradY0(nullptr)
+  , m_gradX1(nullptr)
+  , m_gradY1(nullptr)
+  , m_subPuMC(false)
+  , m_IBCBufferWidth(0)
 {
   for( uint32_t ch = 0; ch < MAX_NUM_COMPONENT; ch++ )
   {
@@ -230,7 +226,6 @@ void InterPrediction::init( RdCost* pcRdCost, ChromaFormat chromaFormatIDC, cons
 
   if (m_storedMv == nullptr)
   {
-    const int MVBUFFER_SIZE = MAX_CU_SIZE / MIN_PU_SIZE;
     m_storedMv = new Mv[MVBUFFER_SIZE*MVBUFFER_SIZE];
   }
   if (m_IBCBufferWidth != g_IBCBufferSize / ctuSize)
@@ -256,10 +251,10 @@ bool InterPrediction::xCheckIdenticalMotion( const PredictionUnit &pu )
   {
     if( pu.refIdx[0] >= 0 && pu.refIdx[1] >= 0 )
     {
-      int RefPOCL0 = slice.getRefPic( REF_PIC_LIST_0, pu.refIdx[0] )->getPOC();
-      int RefPOCL1 = slice.getRefPic( REF_PIC_LIST_1, pu.refIdx[1] )->getPOC();
+      const Picture *refPicL0 = slice.getRefPic(REF_PIC_LIST_0, pu.refIdx[0]);
+      const Picture *refPicL1 = slice.getRefPic(REF_PIC_LIST_1, pu.refIdx[1]);
 
-      if( RefPOCL0 == RefPOCL1 )
+      if (refPicL0 == refPicL1)
       {
         if( !pu.cu->affine )
         {
@@ -456,7 +451,7 @@ void InterPrediction::xSubPuBio(PredictionUnit &pu, PelUnitBuf &predBuf, const R
 }
 
 void InterPrediction::xPredInterUni(const PredictionUnit &pu, const RefPicList &eRefPicList, PelUnitBuf &pcYuvPred,
-                                    const bool &bi, const bool &bioApplied, const bool luma, const bool chroma)
+                                    const bool bi, const bool bioApplied, const bool luma, const bool chroma)
 {
   const SPS &sps = *pu.cs->sps;
 
@@ -575,7 +570,7 @@ void InterPrediction::xPredInterBi(PredictionUnit &pu, PelUnitBuf &pcYuvPred, co
       bioApplied = false;
     }
 
-    if (pu.cu->cs->sps->getUseBcw() && bioApplied && pu.cu->BcwIdx != BCW_DEFAULT)
+    if (pu.cu->cs->sps->getUseBcw() && bioApplied && pu.cu->bcwIdx != BCW_DEFAULT)
     {
       bioApplied = false;
     }
@@ -642,7 +637,8 @@ void InterPrediction::xPredInterBi(PredictionUnit &pu, PelUnitBuf &pcYuvPred, co
                            CPelUnitBuf(pu.chromaFormat, PelBuf(m_acYuvPred[1][0], pcYuvPred.Y()), PelBuf(m_acYuvPred[1][1], pcYuvPred.Cb()), PelBuf(m_acYuvPred[1][2], pcYuvPred.Cr())) );
   const bool lumaOnly   = luma && !chroma;
   const bool chromaOnly = !luma && chroma;
-  if( !pu.cu->geoFlag && (!dmvrApplied) && (!bioApplied) && pps.getWPBiPred() && slice.getSliceType() == B_SLICE && pu.cu->BcwIdx == BCW_DEFAULT)
+  if (!pu.cu->geoFlag && (!dmvrApplied) && (!bioApplied) && pps.getWPBiPred() && slice.getSliceType() == B_SLICE
+      && pu.cu->bcwIdx == BCW_DEFAULT)
   {
     xWeightedPredictionBi( pu, srcPred0, srcPred1, pcYuvPred, m_maxCompIDToPred, lumaOnly, chromaOnly );
     if (yuvPredTmp)
@@ -675,16 +671,11 @@ void InterPrediction::xPredInterBi(PredictionUnit &pu, PelUnitBuf &pcYuvPred, co
   }
 }
 
-void InterPrediction::xPredInterBlk ( const ComponentID& compID, const PredictionUnit& pu, const Picture* refPic, const Mv& _mv, PelUnitBuf& dstPic, const bool& bi, const ClpRng& clpRng
-                                     , const bool& bioApplied
-                                     , bool isIBC
-                                     , const std::pair<int, int> scalingRatio
-                                     , SizeType dmvrWidth
-                                     , SizeType dmvrHeight
-                                     , bool bilinearMC
-                                     , Pel *srcPadBuf
-                                     , int32_t srcPadStride
-                                    )
+void InterPrediction::xPredInterBlk(const ComponentID &compID, const PredictionUnit &pu, const Picture *refPic,
+                                    const Mv &_mv, PelUnitBuf &dstPic, const bool bi, const ClpRng &clpRng,
+                                    const bool bioApplied, bool isIBC, const std::pair<int, int> scalingRatio,
+                                    SizeType dmvrWidth, SizeType dmvrHeight, bool bilinearMC, Pel *srcPadBuf,
+                                    int32_t srcPadStride)
 {
   JVET_J0090_SET_REF_PICTURE( refPic, compID );
   const ChromaFormat  chFmt = pu.chromaFormat;
@@ -702,7 +693,10 @@ void InterPrediction::xPredInterBlk ( const ComponentID& compID, const Predictio
 
   bool useAltHpelIf = pu.cu->imv == IMV_HPEL;
 
-  if( !isIBC && xPredInterBlkRPR( scalingRatio, *pu.cs->pps, CompArea( compID, chFmt, pu.blocks[compID], Size( dstPic.bufs[compID].width, dstPic.bufs[compID].height ) ), refPic, mv, dstPic.bufs[compID].buf, dstPic.bufs[compID].stride, bi, wrapRef, clpRng, 0, useAltHpelIf ) )
+  if (!isIBC
+      && xPredInterBlkRPR(scalingRatio, *pu.cs->pps, CompArea(compID, chFmt, pu.blocks[compID], dstPic.bufs[compID]),
+                          refPic, mv, dstPic.bufs[compID].buf, dstPic.bufs[compID].stride, bi, wrapRef, clpRng,
+                          InterpolationFilter::Filter::DEFAULT, useAltHpelIf))
   {
     CHECK( bilinearMC, "DMVR should be disabled with RPR" );
     CHECK( bioApplied, "BDOF should be disabled with RPR" );
@@ -769,15 +763,19 @@ void InterPrediction::xPredInterBlk ( const ComponentID& compID, const Predictio
       dstBuf.buf    = m_filteredBlockTmp[2 + m_iRefListIdx][compID] + 2 * dstBuf.stride + 2;
     }
 
+    const auto filterIdx =
+      bilinearMC ? InterpolationFilter::Filter::DMVR
+                 : (useAltHpelIf ? InterpolationFilter::Filter::HALFPEL_ALT : InterpolationFilter::Filter::DEFAULT);
+
     if (yFrac == 0)
     {
       m_if.filterHor(compID, (Pel *) refBuf.buf, refBuf.stride, dstBuf.buf, dstBuf.stride, backupWidth, backupHeight,
-                     xFrac, rndRes, clpRng, bilinearMC, bilinearMC, useAltHpelIf);
+                     xFrac, rndRes, clpRng, filterIdx);
     }
     else if (xFrac == 0)
     {
       m_if.filterVer(compID, (Pel *) refBuf.buf, refBuf.stride, dstBuf.buf, dstBuf.stride, backupWidth, backupHeight,
-                     yFrac, true, rndRes, clpRng, bilinearMC, bilinearMC, useAltHpelIf);
+                     yFrac, true, rndRes, clpRng, filterIdx);
     }
     else
     {
@@ -794,12 +792,10 @@ void InterPrediction::xPredInterBlk ( const ComponentID& compID, const Predictio
         vFilterSize = NTAPS_BILINEAR;
       }
       m_if.filterHor(compID, (Pel *) refBuf.buf - ((vFilterSize >> 1) - 1) * refBuf.stride, refBuf.stride, tmpBuf.buf,
-                     tmpBuf.stride, backupWidth, backupHeight + vFilterSize - 1, xFrac, false, clpRng, bilinearMC,
-                     bilinearMC, useAltHpelIf);
+                     tmpBuf.stride, backupWidth, backupHeight + vFilterSize - 1, xFrac, false, clpRng, filterIdx);
       JVET_J0090_SET_CACHE_ENABLE(false);
       m_if.filterVer(compID, (Pel *) tmpBuf.buf + ((vFilterSize >> 1) - 1) * tmpBuf.stride, tmpBuf.stride, dstBuf.buf,
-                     dstBuf.stride, backupWidth, backupHeight, yFrac, false, rndRes, clpRng, bilinearMC, bilinearMC,
-                     useAltHpelIf);
+                     dstBuf.stride, backupWidth, backupHeight, yFrac, false, rndRes, clpRng, filterIdx);
     }
     JVET_J0090_SET_CACHE_ENABLE(
       (srcPadStride == 0)
@@ -890,301 +886,233 @@ bool InterPrediction::isSubblockVectorSpreadOverLimit( int a, int b, int c, int 
 }
 
 #if GDR_ENABLED
-bool InterPrediction::xPredAffineBlk(const ComponentID &compID, const PredictionUnit &pu, const Picture *refPic, const Mv *_mv, PelUnitBuf &dstPic, const bool &bi, const ClpRng &clpRng, bool genChromaMv, const std::pair<int, int> scalingRatio)
+bool InterPrediction::xPredAffineBlk(const ComponentID &compID, const PredictionUnit &pu, const Picture *refPic,
+                                     const Mv *_mv, PelUnitBuf &dstPic, const bool bi, const ClpRng &clpRng,
+                                     bool genChromaMv, const std::pair<int, int> scalingRatio)
 #else
-void InterPrediction::xPredAffineBlk(const ComponentID &compID, const PredictionUnit &pu, const Picture *refPic, const Mv *_mv, PelUnitBuf &dstPic, const bool &bi, const ClpRng &clpRng, bool genChromaMv, const std::pair<int, int> scalingRatio)
+void InterPrediction::xPredAffineBlk(const ComponentID &compID, const PredictionUnit &pu, const Picture *refPic,
+                                     const Mv *_mv, PelUnitBuf &dstPic, const bool bi, const ClpRng &clpRng,
+                                     bool genChromaMv, const std::pair<int, int> scalingRatio)
 #endif
 {
+  JVET_J0090_SET_REF_PICTURE(refPic, compID);
 
-  JVET_J0090_SET_REF_PICTURE( refPic, compID );
-  const ChromaFormat chFmt = pu.chromaFormat;
-  int iScaleX = ::getComponentScaleX( compID, chFmt );
-  int iScaleY = ::getComponentScaleY( compID, chFmt );
+  const ChromaFormat &chFmt = pu.chromaFormat;
 
-  Mv mvLT =_mv[0];
-  Mv mvRT =_mv[1];
-  Mv mvLB =_mv[2];
+  const CodingStructure &cs  = *pu.cs;
+  const SPS &            sps = *cs.sps;
+  const PPS &            pps = *cs.pps;
+  const PicHeader &      ph  = *cs.picHeader;
+
 #if GDR_ENABLED
   bool allOk = true;
-  const CodingStructure &cs = *pu.cs;
-  const bool isEncodeGdrClean = cs.sps->getGDREnabledFlag() && cs.pcv->isEncoder && ((cs.picHeader->getInGdrInterval() && cs.isClean(pu.Y().topRight(), CHANNEL_TYPE_LUMA)) || (cs.picHeader->getNumVerVirtualBoundaries() == 0));
+  const bool isEncodeGdrClean = sps.getGDREnabledFlag() && cs.pcv->isEncoder
+                                && ((ph.getInGdrInterval() && cs.isClean(pu.Y().topRight(), CHANNEL_TYPE_LUMA))
+                                    || ph.getNumVerVirtualBoundaries() == 0);
   const int pux = pu.lx();
   const int puy = pu.ly();
 #endif
 
-  // get affine sub-block width and height
-  const int width  = pu.Y().width;
-  const int height = pu.Y().height;
-  int blockWidth = AFFINE_MIN_BLOCK_SIZE;
-  int blockHeight = AFFINE_MIN_BLOCK_SIZE;
+  const int widthLuma  = pu.Y().width;
+  const int heightLuma = pu.Y().height;
 
-  CHECK(blockWidth  > (width >> iScaleX ), "Sub Block width  > Block width");
-  CHECK(blockHeight > (height >> iScaleY), "Sub Block height > Block height");
-  const int MVBUFFER_SIZE = MAX_CU_SIZE / MIN_PU_SIZE;
+  const int sbWidth  = AFFINE_SUBBLOCK_SIZE;
+  const int sbHeight = AFFINE_SUBBLOCK_SIZE;
 
-  const int cxWidth  = width  >> iScaleX;
-  const int cxHeight = height >> iScaleY;
-  const int iHalfBW  = blockWidth  >> 1;
-  const int iHalfBH  = blockHeight >> 1;
+  const bool isRefScaled = refPic->isRefScaled(&pps);
 
-  const int iBit = MAX_CU_DEPTH;
-  int iDMvHorX, iDMvHorY, iDMvVerX, iDMvVerY;
-  iDMvHorX = (mvRT - mvLT).getHor() * (1 << (iBit - floorLog2(cxWidth)));
-  iDMvHorY = (mvRT - mvLT).getVer() * (1 << (iBit - floorLog2(cxWidth)));
-  if ( pu.cu->affineType == AFFINEMODEL_6PARAM )
-  {
-    iDMvVerX = (mvLB - mvLT).getHor() * (1 << (iBit - floorLog2(cxHeight)));
-    iDMvVerY = (mvLB - mvLT).getVer() * (1 << (iBit - floorLog2(cxHeight)));
-  }
-  else
-  {
-    iDMvVerX = -iDMvHorY;
-    iDMvVerY = iDMvHorX;
-  }
-
-  int iMvScaleHor = mvLT.getHor() * (1 << iBit);
-  int iMvScaleVer = mvLT.getVer() * (1 << iBit);
-
-  const SPS &sps    = *pu.cs->sps;
-
-  const int vFilterSize = isLuma(compID) ? NTAPS_LUMA : NTAPS_CHROMA;
-
-  const int shift = iBit - 4 + MV_FRACTIONAL_BITS_INTERNAL;
-  bool      wrapRef = false;
-  const bool subblkMVSpreadOverLimit = isSubblockVectorSpreadOverLimit( iDMvHorX, iDMvHorY, iDMvVerX, iDMvVerY, pu.interDir );
-  const bool isRefScaled = refPic->isRefScaled( pu.cs->pps );
-
-  bool enablePROF = (sps.getUsePROF()) && (!m_skipPROF) && (compID == COMPONENT_Y);
-  enablePROF &= (!pu.cs->picHeader->getProfDisabledFlag());
-  enablePROF &= !((pu.cu->affineType == AFFINEMODEL_6PARAM && _mv[0] == _mv[1] && _mv[0] == _mv[2]) || (pu.cu->affineType == AFFINEMODEL_4PARAM && _mv[0] == _mv[1]));
-  enablePROF &= !subblkMVSpreadOverLimit;
-  const int profThres = 1 << (iBit + (m_isBi ? 1 : 0));
-  enablePROF &= !m_encOnly || pu.cu->slice->getCheckLDC() || iDMvHorX > profThres || iDMvHorY > profThres || iDMvVerX > profThres || iDMvVerY > profThres || iDMvHorX < -profThres || iDMvHorY < -profThres || iDMvVerX < -profThres || iDMvVerY < -profThres;
-  enablePROF &= (isRefScaled == false);
-
-  bool isLast = enablePROF ? false : !bi;
-
-  const int cuExtW = AFFINE_MIN_BLOCK_SIZE + PROF_BORDER_EXT_W * 2;
-  const int cuExtH = AFFINE_MIN_BLOCK_SIZE + PROF_BORDER_EXT_H * 2;
-
-  PelBuf gradXExt(m_gradBuf[0], cuExtW, cuExtH);
-  PelBuf gradYExt(m_gradBuf[1], cuExtW, cuExtH);
-  const int MAX_FILTER_SIZE = std::max<int>(NTAPS_LUMA, NTAPS_CHROMA);
-  const int dstExtW = ((blockWidth + PROF_BORDER_EXT_W * 2 + 7) >> 3) << 3;
-  const int dstExtH = blockHeight + PROF_BORDER_EXT_H * 2;
-  PelBuf dstExtBuf(m_filteredBlockTmp[1][compID], dstExtW, dstExtH);
+  const int dstExtW = (sbWidth + PROF_BORDER_EXT_W * 2 + 7) & ~7;
+  const int dstExtH = sbHeight + PROF_BORDER_EXT_H * 2;
+  PelBuf    dstExtBuf(m_filteredBlockTmp[1][compID], dstExtW, dstExtH);
 
   const int refExtH = dstExtH + MAX_FILTER_SIZE - 1;
-  PelBuf tmpBuf = PelBuf(m_filteredBlockTmp[0][compID], dstExtW, refExtH);
+  PelBuf    tmpBuf  = PelBuf(m_filteredBlockTmp[0][compID], dstExtW, refExtH);
 
   PelBuf &dstBuf = dstPic.bufs[compID];
 
-  int *dMvScaleHor = m_dMvBuf[m_iRefListIdx];
-  int *dMvScaleVer = m_dMvBuf[m_iRefListIdx] + 16;
+  const bool wrapAroundEnabled = refPic->isWrapAroundEnabled(&pps);
 
-  if (enablePROF)
+  int dmvHorX = 0;
+  int dmvHorY = 0;
+  int dmvVerX = 0;
+  int dmvVerY = 0;
+
+  constexpr int PREC = MAX_CU_DEPTH;
+
+  bool enableProfTmp = compID == COMPONENT_Y && !ph.getProfDisabledFlag() && !isRefScaled && !m_skipProf;
+
+  if (compID == COMPONENT_Y || genChromaMv || chFmt == CHROMA_444)
   {
-    int* dMvH = dMvScaleHor;
-    int* dMvV = dMvScaleVer;
+    const Mv &mvLT = _mv[0];
+    const Mv &mvRT = _mv[1];
+    const Mv &mvLB = _mv[2];
 
-    int quadHorX = 4 * iDMvHorX;
-    int quadHorY = 4 * iDMvHorY;
-    int quadVerX = 4 * iDMvVerX;
-    int quadVerY = 4 * iDMvVerY;
-
-    dMvH[0] = 2 * (iDMvHorX + iDMvVerX) - 2 * (quadHorX + quadVerX);
-    dMvV[0] = 2 * (iDMvHorY + iDMvVerY) - 2 * (quadHorY + quadVerY);
-
-    for (int w = 1; w < blockWidth; w++)
+    dmvHorX = (mvRT - mvLT).getHor() * (1 << (PREC - floorLog2(widthLuma)));
+    dmvHorY = (mvRT - mvLT).getVer() * (1 << (PREC - floorLog2(widthLuma)));
+    if (pu.cu->affineType == AFFINEMODEL_6PARAM)
     {
-      dMvH[w] = dMvH[w - 1] + quadHorX;
-      dMvV[w] = dMvV[w - 1] + quadHorY;
+      dmvVerX = (mvLB - mvLT).getHor() * (1 << (PREC - floorLog2(heightLuma)));
+      dmvVerY = (mvLB - mvLT).getVer() * (1 << (PREC - floorLog2(heightLuma)));
+    }
+    else
+    {
+      dmvVerX = -dmvHorY;
+      dmvVerY = dmvHorX;
     }
 
-    dMvH += blockWidth;
-    dMvV += blockWidth;
-    for (int h = 1; h < blockHeight; h++)
+    if (dmvHorX == 0 && dmvHorY == 0 && dmvVerX == 0 && dmvVerY == 0)
     {
-      for (int w = 0; w < blockWidth; w++)
+      enableProfTmp = false;
+    }
+
+    const bool largeMvGradient = isSubblockVectorSpreadOverLimit(dmvHorX, dmvHorY, dmvVerX, dmvVerY, pu.interDir);
+    if (largeMvGradient)
+    {
+      enableProfTmp = false;
+    }
+
+    const int baseHor = mvLT.getHor() * (1 << PREC);
+    const int baseVer = mvLT.getVer() * (1 << PREC);
+
+    for (int h = 0; h < heightLuma; h += sbHeight)
+    {
+      for (int w = 0; w < widthLuma; w += sbWidth)
       {
-        dMvH[w] = dMvH[w - blockWidth] + quadVerX;
-        dMvV[w] = dMvV[w - blockWidth] + quadVerY;
+        const int weightHor = largeMvGradient ? widthLuma >> 1 : (sbWidth >> 1) + w;
+        const int weightVer = largeMvGradient ? heightLuma >> 1 : (sbHeight >> 1) + h;
+
+        Mv tmpMv;
+
+        tmpMv.hor = baseHor + dmvHorX * weightHor + dmvVerX * weightVer;
+        tmpMv.ver = baseVer + dmvHorY * weightHor + dmvVerY * weightVer;
+
+        tmpMv.roundAffine(PREC - 4 + MV_FRACTIONAL_BITS_INTERNAL);
+        tmpMv.clipToStorageBitDepth();
+
+        m_storedMv[h / AFFINE_SUBBLOCK_SIZE * MVBUFFER_SIZE + w / AFFINE_SUBBLOCK_SIZE] = tmpMv;
       }
-      dMvH += blockWidth;
-      dMvV += blockWidth;
     }
 
-    const int mvShift  = 8;
-    const int dmvLimit = ( 1 << 5 ) - 1;
+    if (enableProfTmp && m_skipProfCond)
+    {
+      const int profThres = (m_biPredSearchAffine ? 2 : 1) << PREC;
+
+      if (abs(dmvHorX) <= profThres && abs(dmvHorY) <= profThres && abs(dmvVerX) <= profThres
+          && abs(dmvVerY) <= profThres)
+      {
+        // Skip PROF during search when the adjustment is expected to be small
+        enableProfTmp = false;
+      }
+    }
+  }
+
+  const bool enableProf = enableProfTmp;
+  const bool isLast     = !enableProf && !bi;
+
+  int dMvScaleHor[AFFINE_SUBBLOCK_SIZE * AFFINE_SUBBLOCK_SIZE];
+  int dMvScaleVer[AFFINE_SUBBLOCK_SIZE * AFFINE_SUBBLOCK_SIZE];
+
+  if (enableProf)
+  {
+    for (int y = 0; y < sbHeight; y++)
+    {
+      for (int x = 0; x < sbWidth; x++)
+      {
+        const int wx = 2 * x - (sbWidth - 1);
+        const int wy = 2 * y - (sbHeight - 1);
+
+        dMvScaleHor[y * sbWidth + x] = wx * dmvHorX + wy * dmvVerX;
+        dMvScaleVer[y * sbWidth + x] = wx * dmvHorY + wy * dmvVerY;
+      }
+    }
+
+    // NOTE: the shift value is 7 and not 8 as in section 8.5.5.9 of the spec because
+    // the values dMvScaleHor/dMvScaleVer are half of diffMvLX (which are always even
+    // in equations 876 and 877)
+    const int mvShift  = 7;
+    const int dmvLimit = (1 << 5) - 1;
+
+    const int sz = sbWidth * sbHeight;
 
     if (!g_pelBufOP.roundIntVector)
     {
-      for (int idx = 0; idx < blockWidth * blockHeight; idx++)
+      for (int idx = 0; idx < sz; idx++)
       {
-        roundAffineMv(dMvScaleHor[idx], dMvScaleVer[idx], mvShift);
-        dMvScaleHor[idx] = Clip3( -dmvLimit, dmvLimit, dMvScaleHor[idx] );
-        dMvScaleVer[idx] = Clip3( -dmvLimit, dmvLimit, dMvScaleVer[idx] );
+        Mv tmpMv(dMvScaleHor[idx], dMvScaleVer[idx]);
+        tmpMv.roundAffine(mvShift);
+        dMvScaleHor[idx] = Clip3(-dmvLimit, dmvLimit, tmpMv.getHor());
+        dMvScaleVer[idx] = Clip3(-dmvLimit, dmvLimit, tmpMv.getVer());
       }
     }
     else
     {
-      int sz = blockWidth * blockHeight;
       g_pelBufOP.roundIntVector(dMvScaleHor, sz, mvShift, dmvLimit);
       g_pelBufOP.roundIntVector(dMvScaleVer, sz, mvShift, dmvLimit);
     }
   }
-  int scaleXLuma = ::getComponentScaleX(COMPONENT_Y, chFmt);
-  int scaleYLuma = ::getComponentScaleY(COMPONENT_Y, chFmt);
 
-  if (genChromaMv && pu.chromaFormat != CHROMA_444)
-  {
-    CHECK(compID == COMPONENT_Y, "Chroma only subblock MV calculation should not apply to Luma");
-    int lumaBlockWidth  = AFFINE_MIN_BLOCK_SIZE;
-    int lumaBlockHeight = AFFINE_MIN_BLOCK_SIZE;
-
-    CHECK(lumaBlockWidth > (width >> scaleXLuma), "Sub Block width  > Block width");
-    CHECK(lumaBlockHeight > (height >> scaleYLuma), "Sub Block height > Block height");
-
-    const int cxWidthLuma  = width >> scaleXLuma;
-    const int cxHeightLuma = height >> scaleYLuma;
-    const int halfBWLuma  = lumaBlockWidth >> 1;
-    const int halfBHLuma  = lumaBlockHeight >> 1;
-
-    int dMvHorXLuma, dMvHorYLuma, dMvVerXLuma, dMvVerYLuma;
-    dMvHorXLuma = (mvRT - mvLT).getHor() * (1 << (iBit - floorLog2(cxWidthLuma)));
-    dMvHorYLuma = (mvRT - mvLT).getVer() * (1 << (iBit - floorLog2(cxWidthLuma)));
-    if (pu.cu->affineType == AFFINEMODEL_6PARAM)
-    {
-      dMvVerXLuma = (mvLB - mvLT).getHor() * (1 << (iBit - floorLog2(cxHeightLuma)));
-      dMvVerYLuma = (mvLB - mvLT).getVer() * (1 << (iBit - floorLog2(cxHeightLuma)));
-    }
-    else
-    {
-      dMvVerXLuma = -dMvHorYLuma;
-      dMvVerYLuma = dMvHorXLuma;
-    }
-
-    const bool subblkMVSpreadOverLimitLuma = isSubblockVectorSpreadOverLimit(dMvHorXLuma, dMvHorYLuma, dMvVerXLuma, dMvVerYLuma, pu.interDir);
-
-    // get luma MV block by block
-    for (int h = 0; h < cxHeightLuma; h += lumaBlockHeight)
-    {
-      for (int w = 0; w < cxWidthLuma; w += lumaBlockWidth)
-      {
-        int mvScaleTmpHor, mvScaleTmpVer;
-        if (!subblkMVSpreadOverLimitLuma)
-        {
-          mvScaleTmpHor = iMvScaleHor + dMvHorXLuma * (halfBWLuma + w) + dMvVerXLuma * (halfBHLuma + h);
-          mvScaleTmpVer = iMvScaleVer + dMvHorYLuma * (halfBWLuma + w) + dMvVerYLuma * (halfBHLuma + h);
-        }
-        else
-        {
-          mvScaleTmpHor = iMvScaleHor + dMvHorXLuma * (cxWidthLuma >> 1) + dMvVerXLuma * (cxHeightLuma >> 1);
-          mvScaleTmpVer = iMvScaleVer + dMvHorYLuma * (cxWidthLuma >> 1) + dMvVerYLuma * (cxHeightLuma >> 1);
-        }
-
-        roundAffineMv(mvScaleTmpHor, mvScaleTmpVer, shift);
-        Mv tmpMv(mvScaleTmpHor, mvScaleTmpVer);
-        tmpMv.clipToStorageBitDepth();
-        mvScaleTmpHor = tmpMv.getHor();
-        mvScaleTmpVer = tmpMv.getVer();
-
-        m_storedMv[h / AFFINE_MIN_BLOCK_SIZE * MVBUFFER_SIZE + w / AFFINE_MIN_BLOCK_SIZE].set(mvScaleTmpHor, mvScaleTmpVer);
-      }
-    }
-  }
   // get prediction block by block
-  for ( int h = 0; h < cxHeight; h += blockHeight )
+  const int scaleX = ::getComponentScaleX(compID, chFmt);
+  const int scaleY = ::getComponentScaleY(compID, chFmt);
+
+  const int width  = widthLuma >> scaleX;
+  const int height = heightLuma >> scaleY;
+
+  CHECK(sbWidth > width, "Subblock width > block width");
+  CHECK(sbHeight > height, "Subblock height > block height");
+
+  for (int h = 0; h < height; h += sbHeight)
   {
-    for ( int w = 0; w < cxWidth; w += blockWidth )
+    for (int w = 0; w < width; w += sbWidth)
     {
+      Mv curMv;
 
-      int iMvScaleTmpHor, iMvScaleTmpVer;
-      if (compID == COMPONENT_Y || pu.chromaFormat == CHROMA_444)
+      const int hLuma = h << scaleY;
+      const int wLuma = w << scaleX;
+
+      const ptrdiff_t idx = hLuma / AFFINE_SUBBLOCK_SIZE * MVBUFFER_SIZE + wLuma / AFFINE_SUBBLOCK_SIZE;
+
+      if (compID == COMPONENT_Y || chFmt == CHROMA_444)
       {
-        if ( !subblkMVSpreadOverLimit )
-        {
-          iMvScaleTmpHor = iMvScaleHor + iDMvHorX * (iHalfBW + w) + iDMvVerX * (iHalfBH + h);
-          iMvScaleTmpVer = iMvScaleVer + iDMvHorY * (iHalfBW + w) + iDMvVerY * (iHalfBH + h);
-        }
-        else
-        {
-          iMvScaleTmpHor = iMvScaleHor + iDMvHorX * ( cxWidth >> 1 ) + iDMvVerX * ( cxHeight >> 1 );
-          iMvScaleTmpVer = iMvScaleVer + iDMvHorY * ( cxWidth >> 1 ) + iDMvVerY * ( cxHeight >> 1 );
-        }
-        roundAffineMv(iMvScaleTmpHor, iMvScaleTmpVer, shift);
-        Mv tmpMv(iMvScaleTmpHor, iMvScaleTmpVer);
-        tmpMv.clipToStorageBitDepth();
-        iMvScaleTmpHor = tmpMv.getHor();
-        iMvScaleTmpVer = tmpMv.getVer();
-
-        // clip and scale
-        if ( refPic->isWrapAroundEnabled( pu.cs->pps ) )
-        {
-          m_storedMv[h / AFFINE_MIN_BLOCK_SIZE * MVBUFFER_SIZE + w / AFFINE_MIN_BLOCK_SIZE].set(iMvScaleTmpHor, iMvScaleTmpVer);
-          Mv tmpMv(iMvScaleTmpHor, iMvScaleTmpVer);
-          wrapRef = wrapClipMv( tmpMv, Position( pu.Y().x + w, pu.Y().y + h ), Size( blockWidth, blockHeight ), &sps, pu.cs->pps );
-          iMvScaleTmpHor = tmpMv.getHor();
-          iMvScaleTmpVer = tmpMv.getVer();
-        }
-        else
-        {
-          wrapRef = false;
-          m_storedMv[h / AFFINE_MIN_BLOCK_SIZE * MVBUFFER_SIZE + w / AFFINE_MIN_BLOCK_SIZE].set(iMvScaleTmpHor, iMvScaleTmpVer);
-          if (isRefScaled == false)
-          {
-            clipMv(tmpMv, pu.lumaPos(), pu.lumaSize(), *pu.cs->sps, *pu.cs->pps);
-            iMvScaleTmpHor = tmpMv.getHor();
-            iMvScaleTmpVer = tmpMv.getVer();
-          }
-        }
-#if GDR_ENABLED
-        if (isEncodeGdrClean)
-        {
-          Position subPuPos = Position(pux + w + blockWidth, puy + h + blockHeight);
-          Mv subPuMv = Mv(iMvScaleTmpHor, iMvScaleTmpVer);
-          bool puClean = cs.isClean(subPuPos, subPuMv, refPic);
-
-          allOk = allOk && puClean;
-        }
-#endif
+        curMv = m_storedMv[idx];
       }
       else
       {
-        Mv curMv = m_storedMv[((h << iScaleY) / AFFINE_MIN_BLOCK_SIZE) * MVBUFFER_SIZE + ((w << iScaleX) / AFFINE_MIN_BLOCK_SIZE)] +
-          m_storedMv[((h << iScaleY) / AFFINE_MIN_BLOCK_SIZE + iScaleY)* MVBUFFER_SIZE + ((w << iScaleX) / AFFINE_MIN_BLOCK_SIZE + iScaleX)];
-        roundAffineMv(curMv.hor, curMv.ver, 1);
-        if ( refPic->isWrapAroundEnabled( pu.cs->pps ) )
-        {
-          wrapRef = wrapClipMv( curMv, Position( pu.Y().x + ( w << iScaleX ), pu.Y().y + ( h << iScaleY ) ), Size( blockWidth << iScaleX, blockHeight << iScaleY ), &sps, pu.cs->pps );
-        }
-        else
-        {
-          wrapRef = false;
-          if (isRefScaled == false)
-          {
-            clipMv(curMv, pu.lumaPos(), pu.lumaSize(), *pu.cs->sps, *pu.cs->pps);
-          }
-        }
-        iMvScaleTmpHor = curMv.hor;
-        iMvScaleTmpVer = curMv.ver;
+        curMv = m_storedMv[idx] + m_storedMv[idx + scaleY * MVBUFFER_SIZE + scaleX];
+        curMv.roundAffine(1);
+      }
+
+      bool wrapRef = false;
+
+      if (wrapAroundEnabled)
+      {
+        wrapRef = wrapClipMv(curMv, Position(pu.Y().x + wLuma, pu.Y().y + hLuma),
+                             Size(sbWidth << scaleX, sbHeight << scaleY), &sps, &pps);
+      }
+      else if (!isRefScaled)
+      {
+        clipMv(curMv, pu.lumaPos(), pu.lumaSize(), sps, pps);
+      }
 
 #if GDR_ENABLED
-        if (isEncodeGdrClean)
-        {
-          Position subPuPos = Position(pux + (w + blockWidth) * 2, puy + (h + blockHeight) * 2);
-          Mv subPuMv = Mv(iMvScaleTmpHor, iMvScaleTmpVer);
-          bool puClean = cs.isClean(subPuPos, subPuMv, refPic);
+      if (isEncodeGdrClean)
+      {
+        const Position subPuPos = Position(pux + ((w + sbWidth) << scaleX), puy + ((h + sbHeight) << scaleY));
 
-          allOk = allOk && puClean;
-        }
-#endif
+        const bool puClean = cs.isClean(subPuPos, curMv, refPic);
+
+        allOk = allOk && puClean;
       }
+#endif
+
+      const auto filterIdx = InterpolationFilter::Filter::AFFINE;
 
       if( isRefScaled )
       {
-        xPredInterBlkRPR( scalingRatio, *pu.cs->pps, CompArea( compID, chFmt, pu.blocks[compID].offset( w, h ), Size( blockWidth, blockHeight ) ), refPic, Mv( iMvScaleTmpHor, iMvScaleTmpVer ), dstBuf.buf + w + h * dstBuf.stride, dstBuf.stride, bi, wrapRef, clpRng, 2 );
-        CHECK( enablePROF, "PROF should be disabled with RPR" );
+        CHECK(enableProf, "PROF should be disabled with RPR");
+        xPredInterBlkRPR(scalingRatio, pps,
+                         CompArea(compID, chFmt, pu.blocks[compID].offset(w, h), Size(sbWidth, sbHeight)), refPic,
+                         curMv, dstBuf.buf + w + h * dstBuf.stride, dstBuf.stride, bi, wrapRef, clpRng, filterIdx);
       }
       else
       {
@@ -1193,93 +1121,91 @@ void InterPrediction::xPredAffineBlk(const ComponentID &compID, const Prediction
 
         if (isLuma(compID))
         {
-          xInt  = iMvScaleTmpHor >> 4;
-          xFrac = iMvScaleTmpHor & 15;
-          yInt  = iMvScaleTmpVer >> 4;
-          yFrac = iMvScaleTmpVer & 15;
+          xInt  = curMv.getHor() >> MV_FRAC_BITS_LUMA;
+          xFrac = curMv.getHor() & MV_FRAC_MASK_LUMA;
+          yInt  = curMv.getVer() >> MV_FRAC_BITS_LUMA;
+          yFrac = curMv.getVer() & MV_FRAC_MASK_LUMA;
         }
         else
         {
-          xInt  = iMvScaleTmpHor * (1 << (1 - iScaleX)) >> 5;
-          xFrac = iMvScaleTmpHor * (1 << (1 - iScaleX)) & 31;
-          yInt  = iMvScaleTmpVer * (1 << (1 - iScaleY)) >> 5;
-          yFrac = iMvScaleTmpVer * (1 << (1 - iScaleY)) & 31;
+          xInt  = curMv.getHor() * (1 << (1 - scaleX)) >> MV_FRAC_BITS_CHROMA;
+          xFrac = curMv.getHor() * (1 << (1 - scaleX)) & MV_FRAC_MASK_CHROMA;
+          yInt  = curMv.getVer() * (1 << (1 - scaleY)) >> MV_FRAC_BITS_CHROMA;
+          yFrac = curMv.getVer() * (1 << (1 - scaleY)) & MV_FRAC_MASK_CHROMA;
         }
 
         const CPelBuf refBuf = refPic->getRecoBuf(
           CompArea(compID, chFmt, pu.blocks[compID].offset(xInt + w, yInt + h), pu.blocks[compID]), wrapRef);
 
-        Pel *ref = (Pel *) refBuf.buf;
-        Pel *dst = dstBuf.buf + w + h * dstBuf.stride;
+        const Pel *ref       = refBuf.buf;
+        const int  refStride = refBuf.stride;
 
-        int refStride = refBuf.stride;
-        int dstStride = dstBuf.stride;
-
-        int bw = blockWidth;
-        int bh = blockHeight;
-
-        if (enablePROF)
-        {
-          dst       = dstExtBuf.bufAt(PROF_BORDER_EXT_W, PROF_BORDER_EXT_H);
-          dstStride = dstExtBuf.stride;
-        }
+        Pel *dst =
+          enableProf ? dstExtBuf.bufAt(PROF_BORDER_EXT_W, PROF_BORDER_EXT_H) : dstBuf.buf + w + h * dstBuf.stride;
+        const int dstStride = enableProf ? dstExtBuf.stride : dstBuf.stride;
 
         if (yFrac == 0)
         {
-          m_if.filterHor(compID, (Pel *) ref, refStride, dst, dstStride, bw, bh, xFrac, isLast, clpRng);
+          m_if.filterHor(compID, ref, refStride, dst, dstStride, sbWidth, sbHeight, xFrac, isLast, clpRng, filterIdx);
         }
         else if (xFrac == 0)
         {
-          m_if.filterVer(compID, (Pel *) ref, refStride, dst, dstStride, bw, bh, yFrac, true, isLast, clpRng);
+          m_if.filterVer(compID, ref, refStride, dst, dstStride, sbWidth, sbHeight, yFrac, true, isLast, clpRng,
+                         filterIdx);
         }
         else
         {
-          m_if.filterHor(compID, (Pel *) ref - ((vFilterSize >> 1) - 1) * refStride, refStride, tmpBuf.buf,
-                         tmpBuf.stride, bw, bh + vFilterSize - 1, xFrac, false, clpRng);
+          const int filterSize = isLuma(compID) ? NTAPS_LUMA_AFFINE : NTAPS_CHROMA_AFFINE;
+          const int rowsAbove  = (filterSize - 1) >> 1;
+
+          m_if.filterHor(compID, ref - rowsAbove * refStride, refStride, tmpBuf.buf, tmpBuf.stride, sbWidth,
+                         sbHeight + filterSize - 1, xFrac, false, clpRng, filterIdx);
           JVET_J0090_SET_CACHE_ENABLE(false);
-          m_if.filterVer(compID, tmpBuf.buf + ((vFilterSize >> 1) - 1) * tmpBuf.stride, tmpBuf.stride, dst, dstStride,
-                         bw, bh, yFrac, false, isLast, clpRng);
+          m_if.filterVer(compID, tmpBuf.buf + rowsAbove * tmpBuf.stride, tmpBuf.stride, dst, dstStride, sbWidth,
+                         sbHeight, yFrac, false, isLast, clpRng, filterIdx);
           JVET_J0090_SET_CACHE_ENABLE(true);
         }
-        if (enablePROF)
+
+        if (enableProf)
         {
           const int shift = IF_INTERNAL_FRAC_BITS(clpRng.bd);
-          const int xOffset = xFrac >> 3;
-          const int yOffset = yFrac >> 3;
+          CHECKD(shift < 0, "shift must be positive");
+          const int xOffset = xFrac >> (MV_FRAC_BITS_LUMA - 1);
+          const int yOffset = yFrac >> (MV_FRAC_BITS_LUMA - 1);
 
-          const int refOffset = (blockHeight + 1) * refStride;
-          const int dstOffset = (blockHeight + 1) * dstStride;
+          // NOTE: corners don't need to be padded
+          const Pel *refPel = ref + yOffset * refStride + xOffset;
+          Pel *      dstPel = dst;
 
-          const Pel *refPel = ref - (1 - yOffset) * refStride + xOffset - 1;
-          Pel *      dstPel = dst - dstStride - 1;
-          for (int pw = 0; pw < blockWidth + 2; pw++)
+          for (ptrdiff_t x = 0; x < sbWidth; x++)
           {
-            dstPel[pw]             = leftShift_round(refPel[pw], shift) - (Pel) IF_INTERNAL_OFFS;
-            dstPel[pw + dstOffset] = leftShift_round(refPel[pw + refOffset], shift) - (Pel) IF_INTERNAL_OFFS;
+            const ptrdiff_t refOffset = sbHeight * refStride;
+            const ptrdiff_t dstOffset = sbHeight * dstStride;
+
+            dstPel[x - dstStride] = (refPel[x - refStride] << shift) - IF_INTERNAL_OFFS;
+            dstPel[x + dstOffset] = (refPel[x + refOffset] << shift) - IF_INTERNAL_OFFS;
           }
 
-          refPel = ref + yOffset * refBuf.stride + xOffset;
-          dstPel = dst;
-          for (int ph = 0; ph < blockHeight; ph++, refPel += refStride, dstPel += dstStride)
+          for (int y = 0; y < sbHeight; y++, refPel += refStride, dstPel += dstStride)
           {
-            dstPel[-1]         = leftShift_round(refPel[-1], shift) - (Pel) IF_INTERNAL_OFFS;
-            dstPel[blockWidth] = leftShift_round(refPel[blockWidth], shift) - (Pel) IF_INTERNAL_OFFS;
+            dstPel[-1]      = (refPel[-1] << shift) - IF_INTERNAL_OFFS;
+            dstPel[sbWidth] = (refPel[sbWidth] << shift) - IF_INTERNAL_OFFS;
           }
 
-          PelBuf gradXBuf = gradXExt.subBuf(0, 0, blockWidth + 2, blockHeight + 2);
-          PelBuf gradYBuf = gradYExt.subBuf(0, 0, blockWidth + 2, blockHeight + 2);
-          g_pelBufOP.profGradFilter(dstExtBuf.buf, dstExtBuf.stride, blockWidth + 2, blockHeight + 2, gradXBuf.stride,
-                                    gradXBuf.buf, gradYBuf.buf, clpRng.bd);
+          const ptrdiff_t strideGrad = AFFINE_SUBBLOCK_WIDTH_EXT;
 
-          const Pel offset = (1 << (shift - 1)) + IF_INTERNAL_OFFS;
-          Pel *src = dstExtBuf.bufAt(PROF_BORDER_EXT_W, PROF_BORDER_EXT_H);
-          Pel *gX  = gradXBuf.bufAt(PROF_BORDER_EXT_W, PROF_BORDER_EXT_H);
-          Pel *gY  = gradYBuf.bufAt(PROF_BORDER_EXT_W, PROF_BORDER_EXT_H);
+          g_pelBufOP.profGradFilter(dstExtBuf.buf, dstExtBuf.stride, AFFINE_SUBBLOCK_WIDTH_EXT,
+                                    AFFINE_SUBBLOCK_HEIGHT_EXT, strideGrad, m_gradBuf[0], m_gradBuf[1], clpRng.bd);
 
+          const Pel offset = (1 << shift >> 1) + IF_INTERNAL_OFFS;
+
+          Pel *src  = dst;
+          Pel *gX   = m_gradBuf[0] + PROF_BORDER_EXT_H * strideGrad + PROF_BORDER_EXT_W;
+          Pel *gY   = m_gradBuf[1] + PROF_BORDER_EXT_H * strideGrad + PROF_BORDER_EXT_W;
           Pel *dstY = dstBuf.bufAt(w, h);
 
-          g_pelBufOP.applyPROF(dstY, dstBuf.stride, src, dstExtBuf.stride, blockWidth, blockHeight, gX, gY,
-                               gradXBuf.stride, dMvScaleHor, dMvScaleVer, blockWidth, bi, shift, offset, clpRng);
+          g_pelBufOP.applyPROF(dstY, dstBuf.stride, src, dstExtBuf.stride, sbWidth, sbHeight, gX, gY, strideGrad,
+                               dMvScaleHor, dMvScaleVer, sbWidth, bi, shift, offset, clpRng);
         }
       }
     }
@@ -1407,7 +1333,7 @@ void InterPrediction::xCalcBlkGradient(int sx, int sy, int    *arraysGx2, int   
 
 void InterPrediction::xWeightedAverage(const PredictionUnit &pu, const CPelUnitBuf &pcYuvSrc0,
                                        const CPelUnitBuf &pcYuvSrc1, PelUnitBuf &pcYuvDst,
-                                       const BitDepths &clipBitDepths, const ClpRngs &clpRngs, const bool &bioApplied,
+                                       const BitDepths &clipBitDepths, const ClpRngs &clpRngs, const bool bioApplied,
                                        bool lumaOnly, bool chromaOnly, PelUnitBuf *yuvDstTmp)
 {
   CHECK( (chromaOnly && lumaOnly), "should not happen" );
@@ -1417,10 +1343,10 @@ void InterPrediction::xWeightedAverage(const PredictionUnit &pu, const CPelUnitB
 
   if (refIdx0 >= 0 && refIdx1 >= 0)
   {
-    if( pu.cu->BcwIdx != BCW_DEFAULT && (yuvDstTmp || !pu.ciipFlag) )
+    if (pu.cu->bcwIdx != BCW_DEFAULT && (yuvDstTmp || !pu.ciipFlag))
     {
       CHECK(bioApplied, "Bcw is disallowed with BIO");
-      pcYuvDst.addWeightedAvg(pcYuvSrc0, pcYuvSrc1, clpRngs, pu.cu->BcwIdx, chromaOnly, lumaOnly);
+      pcYuvDst.addWeightedAvg(pcYuvSrc0, pcYuvSrc1, clpRngs, pu.cu->bcwIdx, chromaOnly, lumaOnly);
       if (yuvDstTmp)
         yuvDstTmp->addAvg(pcYuvSrc0, pcYuvSrc1, clpRngs, chromaOnly, lumaOnly);
       return;
@@ -1592,7 +1518,7 @@ void InterPrediction::motionCompensation(PredictionUnit &pu, PelUnitBuf &predBuf
       {
         bioApplied = false;
       }
-      if (pu.cu->cs->sps->getUseBcw() && bioApplied && pu.cu->BcwIdx != BCW_DEFAULT)
+      if (pu.cu->cs->sps->getUseBcw() && bioApplied && pu.cu->bcwIdx != BCW_DEFAULT)
       {
         bioApplied = false;
       }
@@ -2358,7 +2284,10 @@ bool InterPrediction::isLumaBvValid(const int ctuSize, const int xCb, const int 
   return true;
 }
 
-bool InterPrediction::xPredInterBlkRPR( const std::pair<int, int>& scalingRatio, const PPS& pps, const CompArea &blk, const Picture* refPic, const Mv& mv, Pel* dst, const int dstStride, const bool bi, const bool wrapRef, const ClpRng& clpRng, const int filterIndex, const bool useAltHpelIf )
+bool InterPrediction::xPredInterBlkRPR(const std::pair<int, int> &scalingRatio, const PPS &pps, const CompArea &blk,
+                                       const Picture *refPic, const Mv &mv, Pel *dst, const int dstStride,
+                                       const bool bi, const bool wrapRef, const ClpRng &clpRng,
+                                       const InterpolationFilter::Filter filterIndex, const bool useAltHpelIf)
 {
   const ChromaFormat  chFmt = blk.chromaFormat;
   const ComponentID compID = blk.compID;
@@ -2379,74 +2308,62 @@ bool InterPrediction::xPredInterBlkRPR( const std::pair<int, int>& scalingRatio,
     int refPicWidth = refPic->getPicWidthInLumaSamples();
     int refPicHeight = refPic->getPicHeightInLumaSamples();
 
-    int xFilter = filterIndex;
-    int yFilter = filterIndex;
+    InterpolationFilter::Filter xFilter       = filterIndex;
+    InterpolationFilter::Filter yFilter       = filterIndex;
     const int rprThreshold1 = ( 1 << SCALE_RATIO_BITS ) * 5 / 4;
     const int rprThreshold2 = ( 1 << SCALE_RATIO_BITS ) * 7 / 4;
-    if( filterIndex == 0 )
+    if (filterIndex == InterpolationFilter::Filter::DEFAULT || !isLuma(compID))
     {
       if( scalingRatio.first > rprThreshold2 )
       {
-        xFilter = 4;
+        xFilter = InterpolationFilter::Filter::RPR2;
       }
       else if( scalingRatio.first > rprThreshold1 )
       {
-        xFilter = 3;
+        xFilter = InterpolationFilter::Filter::RPR1;
       }
 
       if( scalingRatio.second > rprThreshold2 )
       {
-        yFilter = 4;
+        yFilter = InterpolationFilter::Filter::RPR2;
       }
       else if( scalingRatio.second > rprThreshold1 )
       {
-        yFilter = 3;
+        yFilter = InterpolationFilter::Filter::RPR1;
       }
     }
-    if (filterIndex == 2)
+    else if (filterIndex == InterpolationFilter::Filter::AFFINE)
     {
-      if (isLuma(compID))
+      if (scalingRatio.first > rprThreshold2)
       {
-        if (scalingRatio.first > rprThreshold2)
-        {
-          xFilter = 6;
-        }
-        else if (scalingRatio.first > rprThreshold1)
-        {
-          xFilter = 5;
-        }
-
-        if (scalingRatio.second > rprThreshold2)
-        {
-          yFilter = 6;
-        }
-        else if (scalingRatio.second > rprThreshold1)
-        {
-          yFilter = 5;
-        }
+        xFilter = InterpolationFilter::Filter::AFFINE_RPR2;
       }
-      else
+      else if (scalingRatio.first > rprThreshold1)
       {
-        if (scalingRatio.first > rprThreshold2)
-        {
-          xFilter = 4;
-        }
-        else if (scalingRatio.first > rprThreshold1)
-        {
-          xFilter = 3;
-        }
+        xFilter = InterpolationFilter::Filter::AFFINE_RPR1;
+      }
 
-        if (scalingRatio.second > rprThreshold2)
-        {
-          yFilter = 4;
-        }
-        else if (scalingRatio.second > rprThreshold1)
-        {
-          yFilter = 3;
-        }
+      if (scalingRatio.second > rprThreshold2)
+      {
+        yFilter = InterpolationFilter::Filter::AFFINE_RPR2;
+      }
+      else if (scalingRatio.second > rprThreshold1)
+      {
+        yFilter = InterpolationFilter::Filter::AFFINE_RPR1;
       }
     }
 
+    if (useAltHpelIf)
+    {
+      if (xFilter == InterpolationFilter::Filter::DEFAULT && scalingRatio.first == 1 << SCALE_RATIO_BITS)
+      {
+        xFilter = InterpolationFilter::Filter::HALFPEL_ALT;
+      }
+      if (yFilter == InterpolationFilter::Filter::DEFAULT && scalingRatio.second == 1 << SCALE_RATIO_BITS)
+      {
+        yFilter = InterpolationFilter::Filter::HALFPEL_ALT;
+      }
+    }
     const int posShift = SCALE_RATIO_BITS - 4;
     int stepX = ( scalingRatio.first + 8 ) >> 4;
     int stepY = ( scalingRatio.second + 8 ) >> 4;
@@ -2516,8 +2433,7 @@ bool InterPrediction::xPredInterBlkRPR( const std::pair<int, int>& scalingRatio,
       Pel *const tempBuf = m_filteredBlockTmpRPR + col;
 
       m_if.filterHor(compID, (Pel *) refBuf.buf - ((vFilterSize >> 1) - 1) * refBuf.stride, refBuf.stride, tempBuf,
-                     tmpStride, 1, refHeight + vFilterSize - 1 + extSize, xFrac, false, clpRng, xFilter, false,
-                     useAltHpelIf && scalingRatio.first == 1 << SCALE_RATIO_BITS);
+                     tmpStride, 1, refHeight + vFilterSize - 1 + extSize, xFrac, false, clpRng, xFilter);
     }
 
     for( row = 0; row < height; row++ )
@@ -2533,8 +2449,7 @@ bool InterPrediction::xPredInterBlkRPR( const std::pair<int, int>& scalingRatio,
 
       JVET_J0090_SET_CACHE_ENABLE( false );
       m_if.filterVer(compID, tempBuf + ((vFilterSize >> 1) - 1) * tmpStride, tmpStride, dst + row * dstStride,
-                     dstStride, width, 1, yFrac, false, rndRes, clpRng, yFilter, false,
-                     useAltHpelIf && scalingRatio.second == 1 << SCALE_RATIO_BITS);
+                     dstStride, width, 1, yFrac, false, rndRes, clpRng, yFilter);
       JVET_J0090_SET_CACHE_ENABLE( true );
     }
   }

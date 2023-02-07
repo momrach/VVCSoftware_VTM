@@ -235,7 +235,11 @@ void EncGOP::init ( EncLib* pcEncLib )
 
   if (m_pcCfg->getFilmGrainAnalysisEnabled())
   {
-    m_FGAnalyser.init(m_pcCfg->getSourceWidth(), m_pcCfg->getSourceHeight(), m_pcCfg->getChromaFormatIdc(), *(BitDepths *) pcEncLib->getBitDepth(), m_pcCfg->getFGCSEICompModelPresent());
+    m_FGAnalyser.init(m_pcCfg->getSourceWidth(), m_pcCfg->getSourceHeight(), m_pcCfg->getSourcePadding(0),
+                      m_pcCfg->getSourcePadding(1), IPCOLOURSPACE_UNCHANGED, false, m_pcCfg->getChromaFormatIdc(),
+                      *(BitDepths *) m_pcCfg->getInputBitDepth(), *(BitDepths *) m_pcCfg->getBitDepth(),
+                      m_pcCfg->getFrameSkip(), m_pcCfg->getFGCSEICompModelPresent(),
+                      m_pcCfg->getFilmGrainExternalMask(), m_pcCfg->getFilmGrainExternalDenoised());
   }
 
 #if WCG_EXT
@@ -253,13 +257,13 @@ void EncGOP::init ( EncLib* pcEncLib )
   {
     pcEncLib->getRdCost()->initLumaLevelToWeightTable(m_pcCfg->getBitDepth(CHANNEL_TYPE_LUMA));
   }
-  pcEncLib->getALF()->getLumaLevelWeightTable() = pcEncLib->getRdCost()->getLumaLevelWeightTable();
-  int alfWSSD = 0;
-  if (m_pcCfg->getLmcs() && m_pcCfg->getReshapeSignalType() == RESHAPE_SIGNAL_PQ )
-  {
-    alfWSSD = 1;
-  }
+
+  const bool alfWSSD = m_pcCfg->getLmcs() && m_pcCfg->getReshapeSignalType() == RESHAPE_SIGNAL_PQ;
   pcEncLib->getALF()->setAlfWSSD(alfWSSD);
+  if (alfWSSD)
+  {
+    pcEncLib->getALF()->setLumaLevelWeightTable(pcEncLib->getRdCost()->getLumaLevelWeightTable());
+  }
 #endif
   m_pcReshaper = pcEncLib->getReshaper();
 
@@ -405,7 +409,11 @@ int EncGOP::xWriteAPS( AccessUnit &accessUnit, APS *aps, const int layerId, cons
   return (int)(accessUnit.back()->m_nalUnitData.str().size()) * 8;
 }
 
+#if JVET_AA0110_PHASE_INDICATION_SEI_MESSAGE
+int EncGOP::xWriteParameterSets(AccessUnit &accessUnit, Slice *slice, const bool bSeqFirst, const int layerIdx, bool newPPS)
+#else
 int EncGOP::xWriteParameterSets(AccessUnit &accessUnit, Slice *slice, const bool bSeqFirst, const int layerIdx)
+#endif
 {
   int actualTotalBits = 0;
 
@@ -433,7 +441,11 @@ int EncGOP::xWriteParameterSets(AccessUnit &accessUnit, Slice *slice, const bool
     }
   }
 
+#if JVET_AA0110_PHASE_INDICATION_SEI_MESSAGE
+  if( newPPS ) // Note this assumes that all changes to the PPS are made at the EncLib level prior to picture creation (EncLib::xGetNewPicBuffer).
+#else
   if( m_pcEncLib->PPSNeedsWriting( slice->getPPS()->getPPSId() ) ) // Note this assumes that all changes to the PPS are made at the EncLib level prior to picture creation (EncLib::xGetNewPicBuffer).
+#endif
   {
     actualTotalBits += xWritePPS( accessUnit, slice->getPPS(), m_pcEncLib->getLayerId() );
   }
@@ -505,43 +517,27 @@ void EncGOP::xWriteSEI (NalUnitType naluType, SEIMessages& seiMessages, AccessUn
   auPos++;
 }
 
-#if JVET_Z0244
 uint32_t EncGOP::xWriteSEISeparately (NalUnitType naluType, SEIMessages& seiMessages, AccessUnit &accessUnit, AccessUnit::iterator &auPos, int temporalId)
-#else
-void EncGOP::xWriteSEISeparately (NalUnitType naluType, SEIMessages& seiMessages, AccessUnit &accessUnit, AccessUnit::iterator &auPos, int temporalId)
-#endif
 {
   // don't do anything, if we get an empty list
   if (seiMessages.empty())
   {
-#if JVET_Z0244
     return 0;
-#else
-    return;
-#endif
   }
 
-#if JVET_Z0244
   uint32_t numBits = 0;
-#endif
 
   for (SEIMessages::const_iterator sei = seiMessages.begin(); sei!=seiMessages.end(); sei++ )
   {
     SEIMessages tmpMessages;
     tmpMessages.push_back(*sei);
     OutputNALUnit nalu( naluType, m_pcEncLib->getLayerId(), temporalId );
-#if JVET_Z0244
     numBits += m_seiWriter.writeSEImessages(nalu.m_Bitstream, tmpMessages, *m_HRD, false, temporalId);
-#else
-    m_seiWriter.writeSEImessages(nalu.m_Bitstream, tmpMessages, *m_HRD, false, temporalId);
-#endif
     auPos = accessUnit.insert(auPos, new NALUnitEBSP(nalu));
     auPos++;
   }
 
-#if JVET_Z0244
   return numBits;
-#endif
 }
 
 void EncGOP::xClearSEIs(SEIMessages& seiMessages, bool deleteMessages)
@@ -557,11 +553,7 @@ void EncGOP::xClearSEIs(SEIMessages& seiMessages, bool deleteMessages)
 }
 
 // write SEI messages as separate NAL units ordered
-#if JVET_Z0244
 uint32_t EncGOP::xWriteLeadingSEIOrdered (SEIMessages& seiMessages, SEIMessages& duInfoSeiMessages, AccessUnit &accessUnit, int temporalId, bool testWrite)
-#else
-void EncGOP::xWriteLeadingSEIOrdered (SEIMessages& seiMessages, SEIMessages& duInfoSeiMessages, AccessUnit &accessUnit, int temporalId, bool testWrite)
-#endif
 {
   AccessUnit::iterator itNalu = accessUnit.begin();
 
@@ -623,11 +615,7 @@ void EncGOP::xWriteLeadingSEIOrdered (SEIMessages& seiMessages, SEIMessages& duI
 
 
   // And finally everything else one by one
-#if JVET_Z0244
   uint32_t numBits = xWriteSEISeparately(NAL_UNIT_PREFIX_SEI, localMessages, accessUnit, itNalu, temporalId);
-#else
-  xWriteSEISeparately(NAL_UNIT_PREFIX_SEI, localMessages, accessUnit, itNalu, temporalId);
-#endif
   xClearSEIs(localMessages, !testWrite);
 
   if (!testWrite)
@@ -635,16 +623,10 @@ void EncGOP::xWriteLeadingSEIOrdered (SEIMessages& seiMessages, SEIMessages& duI
     seiMessages.clear();
   }
 
-#if JVET_Z0244
   return numBits;
-#endif
 }
 
-#if JVET_Z0244
 uint32_t EncGOP::xWriteLeadingSEIMessages (SEIMessages& seiMessages, SEIMessages& duInfoSeiMessages, AccessUnit &accessUnit, int temporalId, const SPS *sps, std::deque<DUData> &duData)
-#else
-void EncGOP::xWriteLeadingSEIMessages (SEIMessages& seiMessages, SEIMessages& duInfoSeiMessages, AccessUnit &accessUnit, int temporalId, const SPS *sps, std::deque<DUData> &duData)
-#endif
 {
   AccessUnit testAU;
   SEIMessages picTimingSEIs = getSeisByType(seiMessages, SEI::PICTURE_TIMING);
@@ -658,11 +640,7 @@ void EncGOP::xWriteLeadingSEIMessages (SEIMessages& seiMessages, SEIMessages& du
   xUpdateTimingSEI(picTiming, duData, sps);
   xUpdateDuInfoSEI(duInfoSeiMessages, picTiming, sps->getMaxTLayers());
   // actual writing
-#if JVET_Z0244
   return xWriteLeadingSEIOrdered(seiMessages, duInfoSeiMessages, accessUnit, temporalId, false);
-#else
-  xWriteLeadingSEIOrdered(seiMessages, duInfoSeiMessages, accessUnit, temporalId, false);
-#endif
 
   // testAU will automatically be cleaned up when losing scope
 }
@@ -884,15 +862,12 @@ void EncGOP::xCreateIRAPLeadingSEIMessages (SEIMessages& seiMessages, const SPS 
     SEIConstrainedRaslIndication* seiConstrainedRasl = new SEIConstrainedRaslIndication;
     seiMessages.push_back(seiConstrainedRasl);
   }
-#if JVET_Z0120_SHUTTER_INTERVAL_SEI
   if (m_pcCfg->getSiiSEIEnabled())
   {
     SEIShutterIntervalInfo *seiShutterInterval = new SEIShutterIntervalInfo;
     m_seiEncoder.initSEIShutterIntervalInfo(seiShutterInterval);
     seiMessages.push_back(seiShutterInterval);
   }
-#endif
-#if JVET_Z0244
   if (m_pcCfg->getNNPostFilterSEICharacteristicsEnabled())
   {
     for (int i = 0; i < m_pcCfg->getNNPostFilterSEICharacteristicsNumFilters(); i++)
@@ -901,6 +876,13 @@ void EncGOP::xCreateIRAPLeadingSEIMessages (SEIMessages& seiMessages, const SPS 
       m_seiEncoder.initSEINeuralNetworkPostFilterCharacteristics(seiNNPostFilterCharacteristics, i);
       seiMessages.push_back(seiNNPostFilterCharacteristics);
     }
+  }
+#if JVET_AA0102_JVET_AA2027_SEI_PROCESSING_ORDER
+  if (m_pcCfg->getPoSEIEnabled())
+  {
+    SEIProcessingOrderInfo *seiProcessingOrder = new SEIProcessingOrderInfo;
+    m_seiEncoder.initSEIProcessingOrderInfo(seiProcessingOrder);
+    seiMessages.push_back(seiProcessingOrder);
   }
 #endif
 }
@@ -983,15 +965,31 @@ void EncGOP::xCreatePerPictureSEIMessages (int picInGOP, SEIMessages& seiMessage
     seiMessages.push_back(fgcSEI);
   }
 
-#if JVET_Z0244
   if (m_pcCfg->getNnPostFilterSEIActivationEnabled())
   {
     SEINeuralNetworkPostFilterActivation *nnpfActivationSEI = new SEINeuralNetworkPostFilterActivation;
     m_seiEncoder.initSEINeuralNetworkPostFilterActivation(nnpfActivationSEI);
     seiMessages.push_back(nnpfActivationSEI);
   }
-#endif
 }
+
+#if JVET_AA0110_PHASE_INDICATION_SEI_MESSAGE
+void EncGOP::xCreatePhaseIndicationSEIMessages(SEIMessages& seiMessages, Slice* slice, int ppsId)
+{
+  if (m_pcCfg->getPhaseIndicationSEIEnabledFullResolution() && ppsId == 0)
+  {
+    SEIPhaseIndication* seiPhaseIndication = new SEIPhaseIndication;
+    m_seiEncoder.initSEIPhaseIndication(seiPhaseIndication, ppsId);
+    seiMessages.push_back(seiPhaseIndication);
+  }
+  else if (m_pcCfg->getPhaseIndicationSEIEnabledReducedResolution() && ppsId == ENC_PPS_ID_RPR)
+  {
+    SEIPhaseIndication* seiPhaseIndication = new SEIPhaseIndication;
+    m_seiEncoder.initSEIPhaseIndication(seiPhaseIndication, ppsId);
+    seiMessages.push_back(seiPhaseIndication);
+  }
+}
+#endif
 
 void EncGOP::xCreateScalableNestingSEI(SEIMessages& seiMessages, SEIMessages& nestedSeiMessages, const std::vector<int> &targetOLSs, const std::vector<int> &targetLayers, const std::vector<uint16_t>& subpicIDs, uint16_t maxSubpicIdInPic)
 {
@@ -1560,7 +1558,7 @@ void EfficientFieldIRAPMapping::initialize(const bool isField, const int gopSize
   if(isField)
   {
     int pocCurr;
-    for ( int iGOPid=0; iGOPid < gopSize; iGOPid++ )
+    for (int gopId = 0; gopId < gopSize; gopId++)
     {
       // determine actual POC
       if(POCLast == 0) //case first frame or first top field
@@ -1573,24 +1571,25 @@ void EfficientFieldIRAPMapping::initialize(const bool isField, const int gopSize
       }
       else
       {
-        pocCurr = POCLast - numPicRcvd + pCfg->getGOPEntry(iGOPid).m_POC - isField;
+        pocCurr = POCLast - numPicRcvd + pCfg->getGOPEntry(gopId).m_POC - isField;
       }
 
       // check if POC corresponds to IRAP
       NalUnitType tmpUnitType = pEncGop->getNalUnitType(pocCurr, lastIDR, isField);
       if (tmpUnitType >= NAL_UNIT_CODED_SLICE_IDR_W_RADL && tmpUnitType <= NAL_UNIT_CODED_SLICE_CRA) // if picture is an IRAP
       {
-        if(pocCurr%2 == 0 && iGOPid < gopSize-1 && pCfg->getGOPEntry(iGOPid).m_POC == pCfg->getGOPEntry(iGOPid+1).m_POC-1)
+        if (pocCurr % 2 == 0 && gopId < gopSize - 1
+            && pCfg->getGOPEntry(gopId).m_POC == pCfg->getGOPEntry(gopId + 1).m_POC - 1)
         { // if top field and following picture in enc order is associated bottom field
-          IRAPGOPid = iGOPid;
+          IRAPGOPid       = gopId;
           IRAPtoReorder = true;
           swapIRAPForward = true;
           break;
         }
-        if(pocCurr%2 != 0 && iGOPid > 0 && pCfg->getGOPEntry(iGOPid).m_POC == pCfg->getGOPEntry(iGOPid-1).m_POC+1)
+        if (pocCurr % 2 != 0 && gopId > 0 && pCfg->getGOPEntry(gopId).m_POC == pCfg->getGOPEntry(gopId - 1).m_POC + 1)
         {
           // if picture is an IRAP remember to process it first
-          IRAPGOPid = iGOPid;
+          IRAPGOPid       = gopId;
           IRAPtoReorder = true;
           swapIRAPForward = false;
           break;
@@ -2285,10 +2284,9 @@ void EncGOP::computeSignalling(Picture* pcPic, Slice* pcSlice) const
 // ====================================================================================================================
 // Public member functions
 // ====================================================================================================================
-void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
-                          std::list<PelUnitBuf*>& rcListPicYuvRecOut,
-                          bool isField, bool isTff, const InputColourSpaceConversion snr_conversion,
-                          const bool printFrameMSE, const bool printMSSSIM, bool isEncodeLtRef, const int picIdInGOP)
+void EncGOP::compressGOP(int pocLast, int numPicRcvd, PicList &rcListPic, std::list<PelUnitBuf *> &rcListPicYuvRecOut,
+                         bool isField, bool isTff, const InputColourSpaceConversion snr_conversion,
+                         const bool printFrameMSE, const bool printMSSSIM, bool isEncodeLtRef, const int picIdInGOP)
 {
   // TODO: Split this function up.
 
@@ -2301,7 +2299,7 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
   AccessUnit::iterator  itLocationToPushSliceHeaderNALU; // used to store location where NALU containing slice header is to be inserted
   Picture* scaledRefPic[MAX_NUM_REF] = {};
 
-  xInitGOP( iPOCLast, iNumPicRcvd, isField, isEncodeLtRef );
+  xInitGOP(pocLast, numPicRcvd, isField, isEncodeLtRef);
 
   m_iNumPicCoded = 0;
   SEIMessages leadingSeiMessages;
@@ -2313,63 +2311,65 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
   EfficientFieldIRAPMapping effFieldIRAPMap;
   if (m_pcCfg->getEfficientFieldIRAPEnabled())
   {
-    effFieldIRAPMap.initialize(isField, m_iGopSize, iPOCLast, iNumPicRcvd, m_iLastIDR, this, m_pcCfg);
+    effFieldIRAPMap.initialize(isField, m_iGopSize, pocLast, numPicRcvd, m_iLastIDR, this, m_pcCfg);
   }
 
   if( isField && picIdInGOP == 0 )
   {
-    for( int iGOPid = 0; iGOPid < max(2, m_iGopSize); iGOPid++ )
+    for (int gopId = 0; gopId < max(2, m_iGopSize); gopId++)
     {
-      m_pcCfg->setEncodedFlag( iGOPid, false );
+      m_pcCfg->setEncodedFlag(gopId, false);
     }
   }
-  for( int iGOPid = picIdInGOP; iGOPid <= picIdInGOP; iGOPid++ )
+  for (int gopId = picIdInGOP; gopId <= picIdInGOP; gopId++)
   {
     // reset flag indicating whether pictures have been encoded
-    m_pcCfg->setEncodedFlag( iGOPid, false );
+    m_pcCfg->setEncodedFlag(gopId, false);
     if (m_pcCfg->getEfficientFieldIRAPEnabled())
     {
-      iGOPid=effFieldIRAPMap.adjustGOPid(iGOPid);
+      gopId = effFieldIRAPMap.adjustGOPid(gopId);
     }
 
     //-- For time output for each slice
     auto beforeTime = std::chrono::steady_clock::now();
 
 #if !X0038_LAMBDA_FROM_QP_CAPABILITY
-    uint32_t uiColDir = calculateCollocatedFromL1Flag(m_pcCfg, iGOPid, m_iGopSize);
+    uint32_t colDir = calculateCollocatedFromL1Flag(m_pcCfg, gopId, m_iGopSize);
 #endif
 
     /////////////////////////////////////////////////////////////////////////////////////////////////// Initial to start encoding
-    int iTimeOffset;
+    int timeOffset;
     int pocCurr;
     int multipleFactor = m_pcCfg->getUseCompositeRef() ? 2 : 1;
 
-    if(iPOCLast == 0) //case first frame or first top field
+    if (pocLast == 0)   // case first frame or first top field
     {
       pocCurr=0;
-      iTimeOffset = isField ? (1 - multipleFactor) : multipleFactor;
+      timeOffset = isField ? (1 - multipleFactor) : multipleFactor;
     }
-    else if(iPOCLast == 1 && isField) //case first bottom field, just like the first frame, the poc computation is not right anymore, we set the right value
+    else if (pocLast == 1 && isField)   // case first bottom field, just like the first frame, the poc computation is
+                                        // not right anymore, we set the right value
     {
       pocCurr = 1;
-      iTimeOffset = multipleFactor + 1;
+      timeOffset = multipleFactor + 1;
     }
     else
     {
-      pocCurr = iPOCLast - iNumPicRcvd * multipleFactor + m_pcCfg->getGOPEntry(iGOPid).m_POC - ((isField && m_iGopSize>1) ? 1 : 0);
-      iTimeOffset = m_pcCfg->getGOPEntry(iGOPid).m_POC;
+      pocCurr = pocLast - numPicRcvd * multipleFactor + m_pcCfg->getGOPEntry(gopId).m_POC
+                - ((isField && m_iGopSize > 1) ? 1 : 0);
+      timeOffset = m_pcCfg->getGOPEntry(gopId).m_POC;
     }
 
     if (m_pcCfg->getUseCompositeRef() && isEncodeLtRef)
     {
       pocCurr++;
-      iTimeOffset--;
+      timeOffset--;
     }
     if (pocCurr / multipleFactor >= m_pcCfg->getFramesToBeEncoded())
     {
       if (m_pcCfg->getEfficientFieldIRAPEnabled())
       {
-        iGOPid=effFieldIRAPMap.restoreGOPid(iGOPid);
+        gopId = effFieldIRAPMap.restoreGOPid(gopId);
       }
       continue;
     }
@@ -2381,9 +2381,8 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
 
     // start a new access unit: create an entry in the list of output access units
     AccessUnit accessUnit;
-    accessUnit.temporalId = m_pcCfg->getGOPEntry( iGOPid ).m_temporalId;
-    xGetBuffer( rcListPic, rcListPicYuvRecOut,
-                iNumPicRcvd, iTimeOffset, pcPic, pocCurr, isField );
+    accessUnit.temporalId = m_pcCfg->getGOPEntry(gopId).m_temporalId;
+    xGetBuffer(rcListPic, rcListPicYuvRecOut, numPicRcvd, timeOffset, pcPic, pocCurr, isField);
     picHeader = pcPic->cs->picHeader;
     picHeader->setSPSId( pcPic->cs->pps->getSPSId() );
     if( getNalUnitType(pocCurr, m_iLastIDR, isField) == NAL_UNIT_CODED_SLICE_RASL && m_pcCfg->getRprRASLtoolSwitch() && m_pcCfg->getUseWrapAround() )
@@ -2432,7 +2431,8 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
     pcPic->allocateNewSlice();
     m_pcSliceEncoder->setSliceSegmentIdx(0);
 
-    m_pcSliceEncoder->initEncSlice(pcPic, iPOCLast, pocCurr, iGOPid, pcSlice, isField, isEncodeLtRef, m_pcEncLib->getLayerId(), getNalUnitType(pocCurr, m_iLastIDR, isField) );
+    m_pcSliceEncoder->initEncSlice(pcPic, pocLast, pocCurr, gopId, pcSlice, isField, isEncodeLtRef,
+                                   m_pcEncLib->getLayerId(), getNalUnitType(pocCurr, m_iLastIDR, isField));
 
     DTRACE_UPDATE( g_trace_ctx, ( std::make_pair( "poc", pocCurr ) ) );
     DTRACE_UPDATE( g_trace_ctx, ( std::make_pair( "final", 0 ) ) );
@@ -2445,15 +2445,15 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
     pcSlice->setLastIDR(m_iLastIDR);
     pcSlice->setIndependentSliceIdx(0);
 
-    if(pcSlice->getSliceType()==B_SLICE&&m_pcCfg->getGOPEntry(iGOPid).m_sliceType=='P')
+    if (pcSlice->getSliceType() == B_SLICE && m_pcCfg->getGOPEntry(gopId).m_sliceType == 'P')
     {
       pcSlice->setSliceType(P_SLICE);
     }
-    if(pcSlice->getSliceType()==B_SLICE&&m_pcCfg->getGOPEntry(iGOPid).m_sliceType=='I')
+    if (pcSlice->getSliceType() == B_SLICE && m_pcCfg->getGOPEntry(gopId).m_sliceType == 'I')
     {
       pcSlice->setSliceType(I_SLICE);
     }
-    pcSlice->setTLayer(m_pcCfg->getGOPEntry(iGOPid).m_temporalId);
+    pcSlice->setTLayer(m_pcCfg->getGOPEntry(gopId).m_temporalId);
 #if GDR_ENABLED
     if (m_pcCfg->getGdrEnabled() && pocCurr >= m_pcCfg->getGdrPocStart() && ((pocCurr - m_pcCfg->getGdrPocStart()) % m_pcCfg->getGdrPeriod() == 0))
     {
@@ -2517,11 +2517,11 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
 
     if (m_pcCfg->getUseCompositeRef() && m_picBg->getSpliceFull() && getUseLTRef())
     {
-      m_pcEncLib->selectReferencePictureList(pcSlice, pocCurr, iGOPid, m_bgPOC);
+      m_pcEncLib->selectReferencePictureList(pcSlice, pocCurr, gopId, m_bgPOC);
     }
     else
     {
-      m_pcEncLib->selectReferencePictureList(pcSlice, pocCurr, iGOPid, -1);
+      m_pcEncLib->selectReferencePictureList(pcSlice, pocCurr, gopId, -1);
     }
     if (!m_pcCfg->getEfficientFieldIRAPEnabled())
     {
@@ -2705,8 +2705,14 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
 
     if (m_pcCfg->getUseCompositeRef() && getUseLTRef() && (pocCurr > getLastLTRefPoc()))
     {
-      pcSlice->setNumRefIdx(REF_PIC_LIST_0, (pcSlice->isIntra()) ? 0 : min(m_pcCfg->getRPLEntry(0, iGOPid).m_numRefPicsActive + 1, pcSlice->getRPL0()->getNumberOfActivePictures()));
-      pcSlice->setNumRefIdx(REF_PIC_LIST_1, (!pcSlice->isInterB()) ? 0 : min(m_pcCfg->getRPLEntry(1, iGOPid).m_numRefPicsActive + 1, pcSlice->getRPL1()->getNumberOfActivePictures()));
+      pcSlice->setNumRefIdx(REF_PIC_LIST_0, (pcSlice->isIntra())
+                                              ? 0
+                                              : min(m_pcCfg->getRPLEntry(0, gopId).m_numRefPicsActive + 1,
+                                                    pcSlice->getRPL0()->getNumberOfActivePictures()));
+      pcSlice->setNumRefIdx(REF_PIC_LIST_1, (!pcSlice->isInterB())
+                                              ? 0
+                                              : min(m_pcCfg->getRPLEntry(1, gopId).m_numRefPicsActive + 1,
+                                                    pcSlice->getRPL1()->getNumberOfActivePictures()));
     }
     else
     {
@@ -2854,26 +2860,26 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
 
     if (pcSlice->getSliceType() == B_SLICE)
     {
-      bool bLowDelay = true;
-      int  iCurrPOC  = pcSlice->getPOC();
+      bool lowDelay  = true;
+      int  currPoc   = pcSlice->getPOC();
       int  refIdx    = 0;
 
-      for (refIdx = 0; refIdx < pcSlice->getNumRefIdx(REF_PIC_LIST_0) && bLowDelay; refIdx++)
+      for (refIdx = 0; refIdx < pcSlice->getNumRefIdx(REF_PIC_LIST_0) && lowDelay; refIdx++)
       {
-        if (pcSlice->getRefPic(REF_PIC_LIST_0, refIdx)->getPOC() > iCurrPOC)
+        if (pcSlice->getRefPic(REF_PIC_LIST_0, refIdx)->getPOC() > currPoc)
         {
-          bLowDelay = false;
+          lowDelay = false;
         }
       }
-      for (refIdx = 0; refIdx < pcSlice->getNumRefIdx(REF_PIC_LIST_1) && bLowDelay; refIdx++)
+      for (refIdx = 0; refIdx < pcSlice->getNumRefIdx(REF_PIC_LIST_1) && lowDelay; refIdx++)
       {
-        if (pcSlice->getRefPic(REF_PIC_LIST_1, refIdx)->getPOC() > iCurrPOC)
+        if (pcSlice->getRefPic(REF_PIC_LIST_1, refIdx)->getPOC() > currPoc)
         {
-          bLowDelay = false;
+          lowDelay = false;
         }
       }
 
-      pcSlice->setCheckLDC(bLowDelay);
+      pcSlice->setCheckLDC(lowDelay);
     }
     else
     {
@@ -2888,7 +2894,7 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
 
     if (m_pcEncLib->getTMVPModeId() == 2)
     {
-      if (iGOPid == 0) // first picture in SOP (i.e. forward B)
+      if (gopId == 0)   // first picture in SOP (i.e. forward B)
       {
         picHeader->setEnableTMVPFlag(0);
       }
@@ -3026,9 +3032,7 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
       picHeader->setMvdL1ZeroFlag(false);
     }
 
-#if JVET_Z0111_ADAPT_BYPASS_AFFINE_ME
     pcSlice->setMeetBiPredT(false);
-#endif
     if ( pcSlice->getSPS()->getUseSMVD() && pcSlice->getCheckLDC() == false
       && picHeader->getMvdL1ZeroFlag() == false
       )
@@ -3098,10 +3102,8 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
       if ( forwardPOC < currPOC && backwardPOC > currPOC )
       {
         pcSlice->setBiDirPred( true, refIdx0, refIdx1 );
-#if JVET_Z0111_ADAPT_BYPASS_AFFINE_ME
         constexpr int affineMeTBiPred = 1;
         pcSlice->setMeetBiPredT(abs(forwardPOC - currPOC) <= affineMeTBiPred);
-#endif
       }
       else
       {
@@ -3127,7 +3129,7 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
     int estimatedBits        = 0;
     int tmpBitsBeforeWriting = 0;
 
-    xPicInitRateControl(estimatedBits, iGOPid, lambda, pcPic, pcSlice);
+    xPicInitRateControl(estimatedBits, gopId, lambda, pcPic, pcSlice);
 
     uint32_t uiNumSliceSegments = 1;
 
@@ -3233,7 +3235,7 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
         {
           m_cnt_right_bottom = 0;
         }
-        if ((pocCurr % m_pcCfg->getIntraPeriod()) <= m_pcCfg->getGOPSize() && iGOPid == 0 && !pcSlice->isIntra())
+        if ((pocCurr % m_pcCfg->getIntraPeriod()) <= m_pcCfg->getGOPSize() && gopId == 0 && !pcSlice->isIntra())
         {
           m_cnt_right_bottom = m_cnt_right_bottom_i;
         }
@@ -3372,7 +3374,7 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
           m_pcEncLib->getInterSearch()->setClipMvInSubPic(false);
         }
 
-        if ( pcSlice->isIntra() && (iPOCLast == 0 || m_pcCfg->getIntraPeriod() > 1))
+        if (pcSlice->isIntra() && (pocLast == 0 || m_pcCfg->getIntraPeriod() > 1))
         {
           computeSignalling(pcPic, pcSlice);
         }
@@ -3474,7 +3476,7 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
   #if W0038_DB_OPT
         if ( m_pcCfg->getDeblockingFilterMetric()==2 )
         {
-          applyDeblockingFilterParameterSelection(pcPic, uiNumSliceSegments, iGOPid);
+          applyDeblockingFilterParameterSelection(pcPic, uiNumSliceSegments, gopId);
         }
         else
   #endif
@@ -3704,28 +3706,9 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
 
     if (m_pcCfg->getFilmGrainAnalysisEnabled())
     {
-      int picPoc        = pcPic->getPOC();
-      int filteredFrame = 0;
-
-      if (m_pcCfg->getIntraPeriod() < 1)
-      {
-        filteredFrame = 2 * m_pcCfg->getFrameRate();
-      }
-      else
-      {
-        filteredFrame = m_pcCfg->getIntraPeriod();
-      }
-
-      if (picPoc % filteredFrame == 0)
-      {
-        pcPic->m_isMctfFiltered = true;
-      }
-      else
-      {
-        pcPic->m_isMctfFiltered = false;
-      }
-
-      if (pcPic->m_isMctfFiltered)
+      int  filteredFrame    = m_pcCfg->getIntraPeriod() < 1 ? 2 * m_pcCfg->getFrameRate() : m_pcCfg->getIntraPeriod();
+      bool ready_to_analyze = pcPic->getPOC() % filteredFrame ? false : true; // either it is mctf denoising or external source for film grain analysis. note: if mctf is used, it is different from mctf for encoding.
+      if (ready_to_analyze)
       {
         m_FGAnalyser.initBufs(pcPic);
         m_FGAnalyser.estimate_grain(pcPic);
@@ -3759,7 +3742,13 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
       }
 
       // it is assumed that layerIdx equal to 0 is always present
+#if JVET_AA0110_PHASE_INDICATION_SEI_MESSAGE
+      bool newPPS = m_pcEncLib->PPSNeedsWriting(pcSlice->getPPS()->getPPSId());
+      actualTotalBits += xWriteParameterSets(accessUnit, pcSlice, writePS, layerIdx, newPPS);
+#else
       actualTotalBits += xWriteParameterSets(accessUnit, pcSlice, writePS, layerIdx);
+#endif
+
       if (writePS)
       {
         // create prefix SEI messages at the beginning of the sequence
@@ -3883,8 +3872,14 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
       // reset presence of BP SEI indication
       m_bufferingPeriodSEIPresentInAU = false;
       // create prefix SEI associated with a picture
-      xCreatePerPictureSEIMessages(iGOPid, leadingSeiMessages, nestedSeiMessages, pcSlice);
+      xCreatePerPictureSEIMessages(gopId, leadingSeiMessages, nestedSeiMessages, pcSlice);
 
+#if JVET_AA0110_PHASE_INDICATION_SEI_MESSAGE
+      if (newPPS)
+      {
+        xCreatePhaseIndicationSEIMessages(leadingSeiMessages, pcSlice, pcSlice->getPPS()->getPPSId());
+      }
+#endif
       // pcSlice is currently slice 0.
       std::size_t binCountsInNalUnits   = 0; // For implementation of cabac_zero_word stuffing (section 7.4.3.10)
       std::size_t numBytesInVclNalUnits = 0; // For implementation of cabac_zero_word stuffing (section 7.4.3.10)
@@ -4159,12 +4154,11 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
         }
       }
 
-      m_pcCfg->setEncodedFlag(iGOPid, true);
+      m_pcCfg->setEncodedFlag(gopId, true);
 
       double PSNR_Y;
-      xCalculateAddPSNRs(isField, isTff, iGOPid, pcPic, accessUnit, rcListPic, encTime, snr_conversion,
-        printFrameMSE, printMSSSIM, &PSNR_Y, isEncodeLtRef );
-
+      xCalculateAddPSNRs(isField, isTff, gopId, pcPic, accessUnit, rcListPic, encTime, snr_conversion, printFrameMSE,
+                         printMSSSIM, &PSNR_Y, isEncodeLtRef);
 
       xWriteTrailingSEIMessages(trailingSeiMessages, accessUnit, pcSlice->getTLayer());
 
@@ -4224,12 +4218,8 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
         xCreateScalableNestingSEI(leadingSeiMessages, nestedSeiMessages, targetOLS, targetLayers, subpicIDs, maxSubpicIdInPic);
       }
 
-#if JVET_Z0244
       double seiBits = (double)xWriteLeadingSEIMessages( leadingSeiMessages, duInfoSeiMessages, accessUnit, pcSlice->getTLayer(), pcSlice->getSPS(), duData );
       m_gcAnalyzeAll.addBits(seiBits);
-#else
-      xWriteLeadingSEIMessages( leadingSeiMessages, duInfoSeiMessages, accessUnit, pcSlice->getTLayer(), pcSlice->getSPS(), duData );
-#endif
       xWriteDuSEIMessages( duInfoSeiMessages, accessUnit, pcSlice->getTLayer(), duData );
 
       m_AUWriterIf->outputAU( accessUnit );
@@ -4260,13 +4250,13 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
 
     if (m_pcCfg->getEfficientFieldIRAPEnabled())
     {
-      iGOPid=effFieldIRAPMap.restoreGOPid(iGOPid);
+      gopId = effFieldIRAPMap.restoreGOPid(gopId);
     }
 
     pcPic->destroyTempBuffers();
     pcPic->cs->destroyCoeffs();
     pcPic->cs->releaseIntermediateData();
-  } // iGOPid-loop
+  }   // gopId-loop
 
   delete pcBitstreamRedirect;
 
@@ -4426,11 +4416,11 @@ uint64_t EncGOP::preLoopFilterPicAndCalcDist( Picture* pcPic )
 // ====================================================================================================================
 // Protected member functions
 // ====================================================================================================================
-void EncGOP::xInitGOP(int iPOCLast, int iNumPicRcvd, bool isField, bool isEncodeLtRef)
+void EncGOP::xInitGOP(int pocLast, int numPicRcvd, bool isField, bool isEncodeLtRef)
 {
-  CHECK(!( iNumPicRcvd > 0 ), "Unspecified error");
+  CHECK(!(numPicRcvd > 0), "Unspecified error");
   //  Exception for the first frames
-  if ((isField && (iPOCLast == 0 || iPOCLast == 1)) || (!isField && (iPOCLast == 0)) || isEncodeLtRef)
+  if ((isField && (pocLast == 0 || pocLast == 1)) || (!isField && (pocLast == 0)) || isEncodeLtRef)
   {
     m_iGopSize    = 1;
   }
@@ -4443,14 +4433,8 @@ void EncGOP::xInitGOP(int iPOCLast, int iNumPicRcvd, bool isField, bool isEncode
   return;
 }
 
-
-void EncGOP::xGetBuffer( PicList&                  rcListPic,
-                         std::list<PelUnitBuf*>&   rcListPicYuvRecOut,
-                         int                       iNumPicRcvd,
-                         int                       iTimeOffset,
-                         Picture*&                 rpcPic,
-                         int                       pocCurr,
-                         bool                      isField )
+void EncGOP::xGetBuffer(PicList &rcListPic, std::list<PelUnitBuf *> &rcListPicYuvRecOut, int numPicRcvd, int timeOffset,
+                        Picture *&rpcPic, int pocCurr, bool isField)
 {
   int i;
   //  Rec. output
@@ -4458,11 +4442,11 @@ void EncGOP::xGetBuffer( PicList&                  rcListPic,
 
   if (isField && pocCurr > 1 && m_iGopSize!=1)
   {
-    iTimeOffset--;
+    timeOffset--;
   }
 
   int multipleFactor = m_pcCfg->getUseCompositeRef() ? 2 : 1;
-  for (i = 0; i < (iNumPicRcvd * multipleFactor - iTimeOffset + 1); i += multipleFactor)
+  for (i = 0; i < (numPicRcvd * multipleFactor - timeOffset + 1); i += multipleFactor)
   {
     iterPicYuvRec--;
   }
@@ -4728,10 +4712,10 @@ double EncGOP::xFindDistortionPlaneWPSNR(const CPelBuf& pic0, const CPelBuf& pic
 }
 #endif
 
-void EncGOP::xCalculateAddPSNRs( const bool isField, const bool isFieldTopFieldFirst,
-  const int iGOPid, Picture* pcPic, const AccessUnit&accessUnit, PicList &rcListPic,
-  const int64_t dEncTime, const InputColourSpaceConversion snr_conversion,
-  const bool printFrameMSE, const bool printMSSSIM, double* PSNR_Y, bool isEncodeLtRef)
+void EncGOP::xCalculateAddPSNRs(const bool isField, const bool isFieldTopFieldFirst, const int gopId, Picture *pcPic,
+                                const AccessUnit &accessUnit, PicList &rcListPic, const int64_t dEncTime,
+                                const InputColourSpaceConversion snr_conversion, const bool printFrameMSE,
+                                const bool printMSSSIM, double *PSNR_Y, bool isEncodeLtRef)
 {
   xCalculateAddPSNR(pcPic, pcPic->getRecoBuf(), accessUnit, (double)dEncTime, snr_conversion,
     printFrameMSE, printMSSSIM, PSNR_Y, isEncodeLtRef);
@@ -4741,7 +4725,7 @@ void EncGOP::xCalculateAddPSNRs( const bool isField, const bool isFieldTopFieldF
   {
     bool bothFieldsAreEncoded = false;
     int correspondingFieldPOC = pcPic->getPOC();
-    int currentPicGOPPoc = m_pcCfg->getGOPEntry(iGOPid).m_POC;
+    int  currentPicGOPPoc      = m_pcCfg->getGOPEntry(gopId).m_POC;
     if(pcPic->getPOC() == 0)
     {
       // particular case for POC 0 and 1.

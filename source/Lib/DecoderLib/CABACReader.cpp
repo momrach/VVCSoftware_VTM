@@ -987,8 +987,8 @@ void CABACReader::imv_mode( CodingUnit& cu, MergeCtx& mrgCtx )
     return;
   }
 
-  bool bNonZeroMvd = CU::hasSubCUNonZeroMVd( cu );
-  if( !bNonZeroMvd )
+  bool nonZeroMvd = CU::hasSubCUNonZeroMVd(cu);
+  if (!nonZeroMvd)
   {
     return;
   }
@@ -1245,7 +1245,7 @@ void CABACReader::cu_bcw_flag(CodingUnit& cu)
 
   uint32_t idx = 0;
 
-  uint32_t symbol = m_BinDecoder.decodeBin(Ctx::BcwIdx(0));
+  uint32_t symbol = m_BinDecoder.decodeBin(Ctx::bcwIdx(0));
 
   int32_t numBcw = (cu.slice->getCheckLDC()) ? 5 : 3;
   if(symbol == 1)
@@ -1266,10 +1266,9 @@ void CABACReader::cu_bcw_flag(CodingUnit& cu)
     }
   }
 
-  uint8_t bcwIdx = (uint8_t)g_BcwParsingOrder[idx];
-  CU::setBcwIdx(cu, bcwIdx);
+  cu.bcwIdx = (uint8_t) g_BcwParsingOrder[idx];
 
-  DTRACE(g_trace_ctx, D_SYNTAX, "cu_bcw_flag() bcw_idx=%d\n", cu.BcwIdx ? 1 : 0);
+  DTRACE(g_trace_ctx, D_SYNTAX, "cu_bcw_flag() bcw_idx=%d\n", cu.bcwIdx ? 1 : 0);
 }
 
 void CABACReader::xReadTruncBinCode(uint32_t& symbol, uint32_t maxSymbol)
@@ -1306,7 +1305,7 @@ void CABACReader::xReadTruncBinCode(uint32_t& symbol, uint32_t maxSymbol)
 
 void CABACReader::extend_ref_line(CodingUnit& cu)
 {
-  if ( !cu.Y().valid() || cu.predMode != MODE_INTRA || !isLuma(cu.chType) || cu.bdpcmMode )
+  if (!cu.Y().valid() || !CU::isIntra(cu) || !isLuma(cu.chType) || cu.bdpcmMode)
   {
     cu.firstPU->multiRefIdx = 0;
     return;
@@ -2135,7 +2134,7 @@ void CABACReader::prediction_unit( PredictionUnit& pu, MergeCtx& mrgCtx )
     pu.mv    [REF_PIC_LIST_1] = Mv(0, 0);
     pu.refIdx[REF_PIC_LIST_1] = -1;
     pu.interDir               =  1;
-    pu.cu->BcwIdx = BCW_DEFAULT;
+    pu.cu->bcwIdx             = BCW_DEFAULT;
   }
 
   if ( pu.cu->smvdMode )
@@ -2370,7 +2369,7 @@ void CABACReader::merge_idx( PredictionUnit& pu )
       return;
     }
 
-    if (pu.cu->predMode == MODE_IBC)
+    if (CU::isIBC(*pu.cu))
     {
       numCandminus1 = int(pu.cs->sps->getMaxNumIBCMergeCand()) - 1;
     }
@@ -2766,7 +2765,8 @@ void CABACReader::transform_unit( TransformUnit& tu, CUCtx& cuCtx, Partitioner& 
     }
     else
     {
-      bool lumaCbfIsInferredACT = (cu.colorTransform && cu.predMode == MODE_INTRA && trDepth == 0 && !chromaCbfs.sigChroma(area.chromaFormat));
+      bool lumaCbfIsInferredACT =
+        (cu.colorTransform && CU::isIntra(cu) && trDepth == 0 && !chromaCbfs.sigChroma(area.chromaFormat));
       bool lastCbfIsInferred    = lumaCbfIsInferredACT; // ISP and ACT are mutually exclusive
       bool previousCbf          = false;
       bool rootCbfSoFar         = false;
@@ -3194,7 +3194,7 @@ int CABACReader::last_sig_coeff( CoeffCodingContext& cctx, TransformUnit& tu, Co
   return scanPos;
 }
 
-static void check_coeff_conformance(const CoeffCodingContext& cctx, const TCoeff coeff)
+static void checkCoeffInRange(const CoeffCodingContext &cctx, const TCoeff coeff)
 {
   CHECK( coeff < cctx.minCoeff() || coeff > cctx.maxCoeff(),
          "TransCoeffLevel outside allowable range" );
@@ -3363,7 +3363,10 @@ void CABACReader::residual_coding_subblock( CoeffCodingContext& cctx, TCoeff* co
     sumAbs               += AbsCoeff;
     coeff[ sigBlkPos[k] ] = ( signPattern & ( 1u << 31 ) ? -AbsCoeff : AbsCoeff );
     signPattern         <<= 1;
-    check_coeff_conformance( cctx, coeff[ sigBlkPos[k] ] );
+
+    checkCoeffInRange(cctx, coeff[sigBlkPos[k]]);
+    // NOTE: when Slice::getDepQuantEnabledFlag() is true, additional checks are required to determine
+    // whether coeff is in valid range (see DQIntern::Quantizer::dequantBlock)
   }
   if( numNonZero > numSigns )
   {
@@ -3371,7 +3374,7 @@ void CABACReader::residual_coding_subblock( CoeffCodingContext& cctx, TCoeff* co
     TCoeff AbsCoeff       = coeff[ sigBlkPos[ k ] ];
     sumAbs               += AbsCoeff;
     coeff[ sigBlkPos[k] ] = ( sumAbs & 1 ? -AbsCoeff : AbsCoeff );
-    check_coeff_conformance( cctx, coeff[ sigBlkPos[k] ] );
+    checkCoeffInRange(cctx, coeff[sigBlkPos[k]]);
   }
 }
 
@@ -3568,7 +3571,7 @@ void CABACReader::residual_coding_subblockTS( CoeffCodingContext& cctx, TCoeff* 
     TCoeff AbsCoeff       = coeff[ sigBlkPos[ k ] ];
     coeff[ sigBlkPos[k] ] = ( signPattern & 1 ? -AbsCoeff : AbsCoeff );
     signPattern         >>= 1;
-    check_coeff_conformance( cctx, coeff[ sigBlkPos[k] ] );
+    checkCoeffInRange(cctx, coeff[sigBlkPos[k]]);
   }
 }
 

@@ -173,10 +173,10 @@ public:
     return !( *this == rcMv );
   }
 
-  const Mv scaleMv( int iScale ) const
+  const Mv scaleMv(int scale) const
   {
-    const int mvx = Clip3(MV_MIN, MV_MAX, (iScale * getHor() + 128 - (iScale * getHor() >= 0)) >> 8);
-    const int mvy = Clip3(MV_MIN, MV_MAX, (iScale * getVer() + 128 - (iScale * getVer() >= 0)) >> 8);
+    const int mvx = Clip3(MV_MIN, MV_MAX, (scale * getHor() + 128 - (scale * getHor() >= 0)) >> 8);
+    const int mvy = Clip3(MV_MIN, MV_MAX, (scale * getVer() + 128 - (scale * getVer() >= 0)) >> 8);
     return Mv( mvx, mvy );
   }
 
@@ -256,6 +256,14 @@ public:
     return Mv(tarMvPred.hor - hor + curMvPred.hor, tarMvPred.ver - ver + curMvPred.ver);
   }
 
+  void roundAffine(const int shift)
+  {
+    const int offset = 1 << shift >> 1;
+
+    hor = (hor + offset + (~hor >> 31)) >> shift;
+    ver = (ver + offset + (~ver >> 31)) >> shift;
+  }
+
   void clipToStorageBitDepth()
   {
     hor = Clip3( -(1 << 17), (1 << 17) - 1, hor );
@@ -287,8 +295,6 @@ bool wrapClipMv( Mv& rcMv, const Position& pos,
                  const SPS *sps
                , const PPS* pps
 );
-
-void roundAffineMv( int& mvx, int& mvy, int nShift );
 
 //! \}
 

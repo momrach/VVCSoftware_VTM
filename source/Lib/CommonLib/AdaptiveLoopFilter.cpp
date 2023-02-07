@@ -42,7 +42,7 @@
 #include <array>
 #include <cmath>
 
-constexpr int AdaptiveLoopFilter::AlfNumClippingValues[];
+constexpr int AdaptiveLoopFilter::ALF_NUM_CLIP_VALS[];
 
 AdaptiveLoopFilter::AdaptiveLoopFilter()
   : m_classifier( nullptr )
@@ -696,7 +696,7 @@ void AdaptiveLoopFilter::reconstructCoeff( AlfParam& alfParam, ChannelType chann
       for( int coeffIdx = 0; coeffIdx < numCoeffMinus1; ++coeffIdx )
       {
         int clipIdx = alfParam.nonLinearFlag[channel] ? clipp[filterIdx * MAX_NUM_ALF_LUMA_COEFF + coeffIdx] : 0;
-        CHECK(!(clipIdx >= 0 && clipIdx < MaxAlfNumClippingValues), "Bad clip idx in ALF");
+        CHECK(!(clipIdx >= 0 && clipIdx < MAX_ALF_NUM_CLIP_VALS), "Bad clip idx in ALF");
         m_clippFinal[classIdx * MAX_NUM_ALF_LUMA_COEFF + coeffIdx] = isRdo ? clipIdx : m_alfClippingValues[channel][clipIdx];
       }
       m_clippFinal[classIdx* MAX_NUM_ALF_LUMA_COEFF + numCoeffMinus1] =
@@ -730,17 +730,18 @@ void AdaptiveLoopFilter::create( const int picWidth, const int picHeight, const 
   m_alfVBLumaCTUHeight = m_maxCUHeight;
   m_alfVBChmaCTUHeight = (m_maxCUHeight >> ((m_chromaFormat == CHROMA_420) ? 1 : 0));
 
-  static_assert( AlfNumClippingValues[CHANNEL_TYPE_LUMA] > 0, "AlfNumClippingValues[CHANNEL_TYPE_LUMA] must be at least one" );
+  static_assert(ALF_NUM_CLIP_VALS[CHANNEL_TYPE_LUMA] > 0, "ALF_NUM_CLIP_VALS[CHANNEL_TYPE_LUMA] must be at least one");
   m_alfClippingValues[CHANNEL_TYPE_LUMA][0] = 1 << m_inputBitDepth[CHANNEL_TYPE_LUMA];
   int shiftLuma = m_inputBitDepth[CHANNEL_TYPE_LUMA] - 8;
-  for (int i = 1; i < AlfNumClippingValues[CHANNEL_TYPE_LUMA]; ++i)
+  for (int i = 1; i < ALF_NUM_CLIP_VALS[CHANNEL_TYPE_LUMA]; ++i)
   {
     m_alfClippingValues[CHANNEL_TYPE_LUMA][i] = 1 << (7 - 2 * i + shiftLuma);
   }
-  static_assert( AlfNumClippingValues[CHANNEL_TYPE_CHROMA] > 0, "AlfNumClippingValues[CHANNEL_TYPE_CHROMA] must be at least one" );
+  static_assert(ALF_NUM_CLIP_VALS[CHANNEL_TYPE_CHROMA] > 0,
+                "ALF_NUM_CLIP_VALS[CHANNEL_TYPE_CHROMA] must be at least one");
   m_alfClippingValues[CHANNEL_TYPE_CHROMA][0] = 1 << m_inputBitDepth[CHANNEL_TYPE_CHROMA];
   int shiftChroma = m_inputBitDepth[CHANNEL_TYPE_CHROMA] - 8;
-  for (int i = 1; i < AlfNumClippingValues[CHANNEL_TYPE_CHROMA]; ++i)
+  for (int i = 1; i < ALF_NUM_CLIP_VALS[CHANNEL_TYPE_CHROMA]; ++i)
   {
     m_alfClippingValues[CHANNEL_TYPE_CHROMA][i] = 1 << (7 - 2 * i + shiftChroma);
   }
@@ -1068,8 +1069,8 @@ void AdaptiveLoopFilter::filterBlk(AlfClassifier **classifier, const PelUnitBuf 
 {
   CHECK((vbCTUHeight & (vbCTUHeight - 1)) != 0, "vbCTUHeight must be a power of 2");
 
-  const bool bChroma = isChroma( compId );
-  if( bChroma )
+  const bool hasChroma = isChroma(compId);
+  if (hasChroma)
   {
     CHECK( filtType != 0, "Chroma needs to have filtType == 0" );
   }
@@ -1127,14 +1128,14 @@ void AdaptiveLoopFilter::filterBlk(AlfClassifier **classifier, const PelUnitBuf 
 
   for( int i = 0; i < endHeight - startHeight; i += clsSizeY )
   {
-    if( !bChroma )
+    if (!hasChroma)
     {
       pClass = classifier[blkDst.y + i] + blkDst.x;
     }
 
     for( int j = 0; j < endWidth - startWidth; j += clsSizeX )
     {
-      if( !bChroma )
+      if (!hasChroma)
       {
         AlfClassifier& cl = pClass[j];
         transposeIdx = cl.transposeIdx;
@@ -1202,7 +1203,7 @@ void AdaptiveLoopFilter::filterBlk(AlfClassifier **classifier, const PelUnitBuf 
         pRec1 = pRec0 + j + ii * dstStride;
 
         const int yVb = (blkDst.y + i + ii) & (vbCTUHeight - 1);
-        if (yVb < vbPos && (yVb >= vbPos - (bChroma ? 2 : 4)))   // above
+        if (yVb < vbPos && (yVb >= vbPos - (hasChroma ? 2 : 4)))   // above
         {
           pImg1 = (yVb == vbPos - 1) ? pImg0 : pImg1;
           pImg3 = (yVb >= vbPos - 2) ? pImg1 : pImg3;
@@ -1212,7 +1213,7 @@ void AdaptiveLoopFilter::filterBlk(AlfClassifier **classifier, const PelUnitBuf 
           pImg4 = (yVb >= vbPos - 2) ? pImg2 : pImg4;
           pImg6 = (yVb >= vbPos - 3) ? pImg4 : pImg6;
         }
-        else if (yVb >= vbPos && (yVb <= vbPos + (bChroma ? 1 : 3)))   // bottom
+        else if (yVb >= vbPos && (yVb <= vbPos + (hasChroma ? 1 : 3)))   // bottom
         {
           pImg2 = (yVb == vbPos) ? pImg0 : pImg2;
           pImg4 = (yVb <= vbPos + 1) ? pImg2 : pImg4;
@@ -1309,8 +1310,9 @@ void AdaptiveLoopFilter::filterBlkCcAlf(const PelBuf &dstBuf, const CPelUnitBuf 
   const int      endHeight          = blkDst.y + blkDst.height;
   const int      startWidth         = blkDst.x;
   const int      endWidth           = blkDst.x + blkDst.width;
-  const int scaleX             = getComponentScaleX(compId, nChromaFormat);
-  const int scaleY             = getComponentScaleY(compId, nChromaFormat);
+
+  const int scaleX = getComponentScaleX(compId, nChromaFormat);
+  const int scaleY = getComponentScaleY(compId, nChromaFormat);
 
   CHECK( startHeight % clsSizeY, "Wrong startHeight in filtering" );
   CHECK( startWidth % clsSizeX, "Wrong startWidth in filtering" );

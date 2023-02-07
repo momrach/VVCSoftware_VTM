@@ -1093,7 +1093,7 @@ public:
   void              setOlsModeIdc(uint32_t t) { m_vpsOlsModeIdc = t; }
 
   uint32_t          getNumOutputLayerSets() const { return m_vpsNumOutputLayerSets; }
-  void              setNumOutputLayerSets(uint8_t t) { m_vpsNumOutputLayerSets = t; }
+  void              setNumOutputLayerSets(uint32_t t) { m_vpsNumOutputLayerSets = t; }
 
   bool              getOlsOutputLayerFlag(uint32_t ols, uint32_t layer) const { return m_vpsOlsOutputLayerFlag[ols][layer]; }
   void              setOlsOutputLayerFlag(uint32_t ols, uint32_t layer, bool t) { m_vpsOlsOutputLayerFlag[ols][layer] = t; }
@@ -1486,9 +1486,8 @@ private:
   unsigned          m_numHorVirtualBoundaries;                         //!< number of horizontal virtual boundaries
   unsigned          m_virtualBoundariesPosX[3];                        //!< horizontal position of each vertical virtual boundary
   unsigned          m_virtualBoundariesPosY[3];                        //!< vertical position of each horizontal virtual boundary
-  uint32_t          m_uiMaxDecPicBuffering[MAX_TLAYER];
-  uint32_t          m_uiMaxLatencyIncreasePlus1[MAX_TLAYER];
-
+  uint32_t          m_maxDecPicBuffering[MAX_TLAYER];
+  uint32_t          m_maxLatencyIncreasePlus1[MAX_TLAYER];
 
   bool              m_generalHrdParametersPresentFlag;
   GeneralHrdParams m_generalHrdParams;
@@ -1806,10 +1805,28 @@ void                    setCCALFEnabledFlag( bool b )                           
   unsigned                getVirtualBoundariesPosX(unsigned idx) const                                    { CHECK( idx >= 3, "vitrual boundary index exceeds valid range" ); return m_virtualBoundariesPosX[idx]; }
   void                    setVirtualBoundariesPosY(unsigned u, unsigned idx)                              { CHECK( idx >= 3, "vitrual boundary index exceeds valid range" ); m_virtualBoundariesPosY[idx] = u;    }
   unsigned                getVirtualBoundariesPosY(unsigned idx) const                                    { CHECK( idx >= 3, "vitrual boundary index exceeds valid range" ); return m_virtualBoundariesPosY[idx]; }
-  uint32_t                getMaxDecPicBuffering(uint32_t tlayer) const                                    { return m_uiMaxDecPicBuffering[tlayer];                               }
-  void                    setMaxDecPicBuffering( uint32_t ui, uint32_t tlayer )                           { CHECK(tlayer >= MAX_TLAYER, "Invalid T-layer"); m_uiMaxDecPicBuffering[tlayer] = ui;    }
-  uint32_t                getMaxLatencyIncreasePlus1(uint32_t tlayer) const                               { return m_uiMaxLatencyIncreasePlus1[tlayer];                          }
-  void                    setMaxLatencyIncreasePlus1( uint32_t ui , uint32_t tlayer)                      { m_uiMaxLatencyIncreasePlus1[tlayer] = ui;                            }
+
+  uint32_t getMaxDecPicBuffering(uint32_t tlayer) const
+  {
+    return m_maxDecPicBuffering[tlayer];
+  }
+
+  void setMaxDecPicBuffering(uint32_t val, uint32_t tlayer)
+  {
+    CHECK(tlayer >= MAX_TLAYER, "Invalid T-layer");
+    m_maxDecPicBuffering[tlayer] = val;
+  }
+
+  uint32_t getMaxLatencyIncreasePlus1(uint32_t tlayer) const
+  {
+    return m_maxLatencyIncreasePlus1[tlayer];
+  }
+
+  void setMaxLatencyIncreasePlus1(uint32_t val, uint32_t tlayer)
+  {
+    m_maxLatencyIncreasePlus1[tlayer] = val;
+  }
+
   uint32_t                getMaxNumMergeCand() const { return m_maxNumMergeCand; }
   void                    setMaxNumMergeCand(uint32_t u) { m_maxNumMergeCand = u; }
   uint32_t                getMaxNumAffineMergeCand() const { return m_maxNumAffineMergeCand; }
@@ -2691,9 +2708,7 @@ private:
   bool                       m_biDirPred;
   bool                       m_lmChromaCheckDisable;
   int                        m_symRefIdx[2];
-#if JVET_Z0111_ADAPT_BYPASS_AFFINE_ME
   bool                       m_meetBiPredT;
-#endif 
 
   //  Data
   int                        m_iSliceQpDelta;
@@ -2901,10 +2916,8 @@ public:
 
   void                        setBiDirPred( bool b, int refIdx0, int refIdx1 ) { m_biDirPred = b; m_symRefIdx[0] = refIdx0; m_symRefIdx[1] = refIdx1; }
   bool                        getBiDirPred() const { return m_biDirPred; }
-#if JVET_Z0111_ADAPT_BYPASS_AFFINE_ME
   void                        setMeetBiPredT(bool b)                                 { m_meetBiPredT = b; }
   bool                        getMeetBiPredT() const                                 { return m_meetBiPredT;  }
-#endif
   void                        setDisableLmChromaCheck( bool b )  { m_lmChromaCheckDisable = b; }
   bool                        getDisableLmChromaCheck() const { return m_lmChromaCheckDisable; }
   int                         getSymRefIdx( int refList ) const { return m_symRefIdx[refList]; }

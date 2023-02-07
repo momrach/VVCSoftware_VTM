@@ -45,29 +45,33 @@
 #include "Utilities/VideoIOYuv.h"
 #include "CommonLib/CommonDef.h"
 
-#include "TrQuant_EMT.h"
-
 #include <numeric>
 #include <cmath>
 #include <algorithm>
 
 
-static const int      MAX_REAL_SCALE                =     32;
-static const double   PI                            =     3.14159265358979323846;
+static constexpr double   PI                            =     3.14159265358979323846;
 
 // POLYFIT
-static const int      MAXPAIRS                                  = 256;
-static const int      MAXORDER                                  = 8;     // maximum order of polinomial fitting
-static const int      ORDER                                     = 3;     // order of polinomial function
-static const int      QUANT_LEVELS                              = 4;     // number of quantization levels in lloyd max quantization
-static const int      INTERVAL_SIZE                             = 16;
-static const int      MIN_ELEMENT_NUMBER_PER_INTENSITY_INTERVAL = 32;
-static const int      MIN_POINTS_FOR_INTENSITY_ESTIMATION       = 128;   // 4*32 = 128; 4 intervals with at least 32 points
-static const int      MIN_BLOCKS_FOR_CUTOFF_ESTIMATION          = 4;     // 4 blocks of 64 x 64 size
-static const int      POINT_STEP                                = 8;     // step size in point extension
-static const double   POINT_SCALE                               = 1.5;   // scaling in point extension
-static const double   VAR_SCALE_DOWN                            = 1.5;   // filter out large points
-static const double   VAR_SCALE_UP                              = 0.5;   // filter out large points
+static constexpr int      MAXPAIRS                                  = 256;
+static constexpr int      MAXORDER                                  = 8;     // maximum order of polinomial fitting
+static constexpr int      MAX_REAL_SCALE                            = 16;
+static constexpr int      ORDER                                     = 4;     // order of polinomial function
+static constexpr int      QUANT_LEVELS                              = 4;     // number of quantization levels in lloyd max quantization
+static constexpr int      INTERVAL_SIZE                             = 16;
+static constexpr int      MIN_ELEMENT_NUMBER_PER_INTENSITY_INTERVAL = 8;
+static constexpr int      MIN_POINTS_FOR_INTENSITY_ESTIMATION       = 40;    // 5*8 = 40; 5 intervals with at least 8 points
+static constexpr int      MIN_BLOCKS_FOR_CUTOFF_ESTIMATION          = 2;     // 2 blocks of 64 x 64 size
+static constexpr int      POINT_STEP                                = 16;    // step size in point extension
+static constexpr int      MAX_NUM_POINT_TO_EXTEND                   = 4;     // max point in extension
+static constexpr double   POINT_SCALE                               = 1.25;  // scaling in point extension
+static constexpr double   VAR_SCALE_DOWN                            = 1.2;   // filter out large points
+static constexpr double   VAR_SCALE_UP                              = 0.6;   // filter out large points
+static constexpr int      NUM_PASSES                                = 2;     // number of passes when fitting the function
+static constexpr int      NBRS                                      = 1;     // minimum number of surrounding points in order to keep it for further analysis (within the widnow range)
+static constexpr int      WINDOW                                    = 1;     // window to check surrounding points
+static constexpr int      MIN_INTENSITY                             = 40;
+static constexpr int      MAX_INTENSITY                             = 950;
 
 //! \ingroup SEIFilmGrainAnalyzer
 //! \{
@@ -137,9 +141,17 @@ public:
 
   void init(const int width,
             const int height,
+            const int sourcePaddingWidth,
+            const int sourcePaddingHeight,
+            const InputColourSpaceConversion ipCSC,
+            const bool         clipInputVideoToRec709Range,
             const ChromaFormat inputChroma,
             const BitDepths& inputBitDepths,
-            const bool doAnalysis[]);
+            const BitDepths& outputBitDepths,
+            const int frameSkip,
+            const bool doAnalysis[],
+            std::string filmGrainExternalMask,
+            std::string filmGrainExternalDenoised);
   void destroy        ();
   void initBufs       (Picture* pic);
   void estimate_grain (Picture* pic);
@@ -148,6 +160,13 @@ public:
   SEIFilmGrainCharacteristics::CompModel  getCompModel(int idx) { return m_compModel[idx];  };
 
 private:
+  std::string                      m_filmGrainExternalMask     = "";
+  std::string                      m_filmGrainExternalDenoised = "";
+  int                              m_sourcePadding[2];
+  InputColourSpaceConversion       m_ipCSC;
+  bool                             m_clipInputVideoToRec709Range;
+  BitDepths                        m_bitDepthsIn;
+  int                              m_frameSkip;
   ChromaFormat  m_chromaFormatIDC;
   BitDepths     m_bitDepths;
   bool          m_doAnalysis[MAX_NUM_COMPONENT] = { false, false, false };
@@ -166,8 +185,7 @@ private:
   PelStorage *m_workingBuf  = nullptr;
   PelStorage *m_maskBuf     = nullptr;
 
-  int  denoise                  (Picture* pic);
-  void findMask                 ();
+  void findMask                     ();
 
   void estimate_grain_parameters    ();
   void block_transform              (const PelStorage& buff1, std::vector<PelMatrix>& squared_dct_grain_block_list, int offsetX, int offsetY, unsigned int bitDepth, ComponentID compID);

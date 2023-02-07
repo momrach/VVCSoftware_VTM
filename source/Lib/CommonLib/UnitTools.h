@@ -46,20 +46,33 @@
 // CS tools
 namespace CS
 {
-  uint64_t getEstBits                   ( const CodingStructure &cs );
   UnitArea getArea                    ( const CodingStructure &cs, const UnitArea &area, const ChannelType chType );
   bool   isDualITree                  ( const CodingStructure &cs );
   void   setRefinedMotionField(CodingStructure &cs);
-}
-
+}   // namespace CS
 
 // CU tools
 namespace CU
 {
-  bool isIntra                        (const CodingUnit &cu);
-  bool isInter                        (const CodingUnit &cu);
-  bool isIBC                          (const CodingUnit &cu);
-  bool isPLT                          (const CodingUnit &cu);
+  static inline bool isIntra(const CodingUnit &cu)
+  {
+    return cu.predMode == MODE_INTRA;
+  }
+
+  static inline bool isInter(const CodingUnit &cu)
+  {
+    return cu.predMode == MODE_INTER;
+  }
+
+  static inline bool isIBC(const CodingUnit &cu)
+  {
+    return cu.predMode == MODE_IBC;
+  }
+
+  static inline bool isPLT(const CodingUnit &cu)
+  {
+    return cu.predMode == MODE_PLT;
+  }
 
   bool isSameCtu                      (const CodingUnit &cu, const CodingUnit &cu2);
   bool isSameSlice                    (const CodingUnit &cu, const CodingUnit &cu2);
@@ -84,9 +97,7 @@ namespace CU
   bool  isMinWidthPredEnabledForBlkSize(const int w, const int h);
   void  adjustPredArea(CompArea &area);
   bool  isBcwIdxCoded                 (const CodingUnit& cu);
-  uint8_t getValidBcwIdx              (const CodingUnit& cu);
-  void  setBcwIdx                     (CodingUnit& cu, uint8_t uh);
-  uint8_t deriveBcwIdx                (uint8_t bcwLO, uint8_t bcwL1);
+  uint8_t  getValidBcwIdx(const CodingUnit &cu);
   bool bdpcmAllowed                   (const CodingUnit& cu, const ComponentID compID);
   bool isMTSAllowed                   (const CodingUnit& cu, const ComponentID compID);
 
@@ -175,7 +186,7 @@ namespace PU
   void getAffineMergeCand( const PredictionUnit &pu, AffineMergeCtx& affMrgCtx, const int mrgCandIdx = -1 );
   void setAllAffineMvField            (      PredictionUnit &pu, MvField *mvField, RefPicList eRefList );
   void setAllAffineMv                 (      PredictionUnit &pu, Mv affLT, Mv affRT, Mv affLB, RefPicList eRefList, bool clipCPMVs = false );
-  bool getInterMergeSubPuMvpCand(const PredictionUnit &pu, MergeCtx &mrgCtx, bool& LICFlag, const int count, int mmvdList);
+  bool getInterMergeSubPuMvpCand(const PredictionUnit &pu, MergeCtx &mrgCtx, const int count, int mmvdList);
   bool getInterMergeSubPuRecurCand(const PredictionUnit &pu, MergeCtx &mrgCtx, const int count);
   bool isBiPredFromDifferentDirEqDistPoc(const PredictionUnit &pu);
   void restrictBiPredMergeCandsOne    (PredictionUnit &pu);
@@ -189,16 +200,15 @@ namespace PU
   void getIbcMVPsEncOnly(PredictionUnit &pu, Mv* mvPred, int& nbPred);
   bool getDerivedBV(PredictionUnit &pu, const Mv& currentMv, Mv& derivedMv);
   bool checkDMVRCondition(const PredictionUnit& pu);
-#if JVET_Z0111_ADAPT_BYPASS_AFFINE_ME
   void getNeighborAffineInfo(const PredictionUnit& pu, int& numNeighborAvai, int& numNeighborAffine);
-#endif
 
 }
 
 // TU tools
 namespace TU
 {
-  uint32_t getNumNonZeroCoeffsNonTSCorner8x8( const TransformUnit &tu, const bool bLuma = true, const bool bChroma = true );
+  uint32_t getNumNonZeroCoeffsNonTSCorner8x8(const TransformUnit &tu, const bool hasLuma = true,
+                                             const bool hasChroma = true);
   bool isNonTransformedResidualRotated(const TransformUnit &tu, const ComponentID &compID);
   bool getCbf                         (const TransformUnit &tu, const ComponentID &compID);
   bool getCbfAtDepth                  (const TransformUnit &tu, const ComponentID &compID, const unsigned &depth);

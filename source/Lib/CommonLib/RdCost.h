@@ -119,11 +119,14 @@ private:
 #if WCG_EXT
   double                  m_dLambda_unadjusted; // TODO: check is necessary
   double                  m_DistScaleUnadjusted;
-  static std::vector<double> m_reshapeLumaLevelToWeightPLUT;
-  static std::vector<double> m_lumaLevelToWeightPLUT;
-  static uint32_t         m_signalType;
-  static double           m_chromaWeight;
-  static int              m_lumaBD;
+
+  static std::vector<int32_t> m_reshapeLumaLevelToWeightPLUT;   // scaled by MSE_WEIGHT_ONE
+  static std::vector<double>  m_lumaLevelToWeightPLUT;
+
+  static int32_t  m_chromaWeight;   // scaled by MSE_WEIGHT_ONE
+  static uint32_t m_signalType;
+  static int      m_lumaBD;
+
   ChromaFormat            m_cf;
 #endif
   double                  m_DistScale;
@@ -314,16 +317,21 @@ public:
            + xGetExpGolombNumberOfBits(((y * (1 << m_iCostScale)) - m_mvPredictor.getVer()) >> imvShift);
   }
 #if WCG_EXT
-         void    saveUnadjustedLambda       ();
-         void    initLumaLevelToWeightTable (int bitDepth);
-  inline double  getWPSNRLumaLevelWeight    (int val) { return m_lumaLevelToWeightPLUT[val]; }
-  void           initLumaLevelToWeightTableReshape();
-  void           updateReshapeLumaLevelToWeightTableChromaMD (std::vector<Pel>& ILUT);
-  void           restoreReshapeLumaLevelToWeightTable        ();
-  inline double  getWPSNRReshapeLumaLevelWeight              (int val)                   { return m_reshapeLumaLevelToWeightPLUT[val]; }
-  void           setReshapeInfo                              (uint32_t type, int lumaBD) { m_signalType = type; m_lumaBD = lumaBD; }
-  void           updateReshapeLumaLevelToWeightTable         (SliceReshapeInfo &sliceReshape, Pel *wtTable, double cwt);
-  inline std::vector<double>& getLumaLevelWeightTable        ()                   { return m_lumaLevelToWeightPLUT; }
+  void saveUnadjustedLambda();
+  void initLumaLevelToWeightTable(int bitDepth);
+  void initLumaLevelToWeightTableReshape();
+  void updateReshapeLumaLevelToWeightTableChromaMD(std::vector<Pel> &ILUT);
+  void restoreReshapeLumaLevelToWeightTable();
+  void updateReshapeLumaLevelToWeightTable(SliceReshapeInfo &sliceReshape, Pel *wtTable, double cwt);
+
+  void setReshapeInfo(uint32_t type, int lumaBD)
+  {
+    m_signalType = type;
+    m_lumaBD     = lumaBD;
+  }
+
+  double               getWPSNRLumaLevelWeight(int val) { return m_lumaLevelToWeightPLUT[val]; }
+  std::vector<double> &getLumaLevelWeightTable() { return m_lumaLevelToWeightPLUT; }
 #endif
 
   void           lambdaAdjustColorTrans(bool forward, ComponentID compID, bool applyChromaScale = false,
@@ -380,14 +388,14 @@ private:
   static Distortion xGetMRHADs        ( const DistParam& pcDtParam );
 
   static Distortion xGetHADs          ( const DistParam& pcDtParam );
-  static Distortion xCalcHADs2x2      ( const Pel *piOrg, const Pel *piCurr, int iStrideOrg, int iStrideCur, int iStep );
-  static Distortion xCalcHADs4x4      ( const Pel *piOrg, const Pel *piCurr, int iStrideOrg, int iStrideCur, int iStep );
-  static Distortion xCalcHADs8x8      ( const Pel *piOrg, const Pel *piCurr, int iStrideOrg, int iStrideCur, int iStep );
+  static Distortion xCalcHADs2x2(const Pel *piOrg, const Pel *piCurr, int strideOrg, int strideCur, int step);
+  static Distortion xCalcHADs4x4(const Pel *piOrg, const Pel *piCurr, int strideOrg, int strideCur, int step);
+  static Distortion xCalcHADs8x8(const Pel *piOrg, const Pel *piCurr, int strideOrg, int strideCur, int step);
 
-  static Distortion xCalcHADs16x8     ( const Pel *piOrg, const Pel *piCur, int iStrideOrg, int iStrideCur );
-  static Distortion xCalcHADs8x16     ( const Pel *piOrg, const Pel *piCur, int iStrideOrg, int iStrideCur );
-  static Distortion xCalcHADs4x8      ( const Pel *piOrg, const Pel *piCur, int iStrideOrg, int iStrideCur );
-  static Distortion xCalcHADs8x4      ( const Pel *piOrg, const Pel *piCur, int iStrideOrg, int iStrideCur );
+  static Distortion xCalcHADs16x8(const Pel *piOrg, const Pel *piCur, int strideOrg, int strideCur);
+  static Distortion xCalcHADs8x16(const Pel *piOrg, const Pel *piCur, int strideOrg, int strideCur);
+  static Distortion xCalcHADs4x8(const Pel *piOrg, const Pel *piCur, int strideOrg, int strideCur);
+  static Distortion xCalcHADs8x4(const Pel *piOrg, const Pel *piCur, int strideOrg, int strideCur);
 
 #ifdef TARGET_SIMD_X86
   template<X86_VEXT vext>

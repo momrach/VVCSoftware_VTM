@@ -53,7 +53,7 @@
 #include <cmath>
 #include <algorithm>
 
-
+using namespace std;
 
 //! \ingroup EncoderLib
 //! \{
@@ -100,14 +100,24 @@ void EncCu::create( EncCfg* encCfg )
         m_pTempCS[w][h] = new CodingStructure( m_unitCache.cuCache, m_unitCache.puCache, m_unitCache.tuCache );
         m_pBestCS[w][h] = new CodingStructure( m_unitCache.cuCache, m_unitCache.puCache, m_unitCache.tuCache );
 
+#if GDR_ENABLED
+        m_pTempCS[w][h]->create(chromaFormat, Area(0, 0, width, height), false, (bool)encCfg->getPLTMode(), encCfg->getGdrEnabled());
+        m_pBestCS[w][h]->create(chromaFormat, Area(0, 0, width, height), false, (bool)encCfg->getPLTMode(), encCfg->getGdrEnabled());
+#else
         m_pTempCS[w][h]->create(chromaFormat, Area(0, 0, width, height), false, (bool)encCfg->getPLTMode());
         m_pBestCS[w][h]->create(chromaFormat, Area(0, 0, width, height), false, (bool)encCfg->getPLTMode());
+#endif
 
         m_pTempCS2[w][h] = new CodingStructure( m_unitCache.cuCache, m_unitCache.puCache, m_unitCache.tuCache );
         m_pBestCS2[w][h] = new CodingStructure( m_unitCache.cuCache, m_unitCache.puCache, m_unitCache.tuCache );
 
+#if GDR_ENABLED
+        m_pTempCS2[w][h]->create(chromaFormat, Area(0, 0, width, height), false, (bool)encCfg->getPLTMode(), encCfg->getGdrEnabled());
+        m_pBestCS2[w][h]->create(chromaFormat, Area(0, 0, width, height), false, (bool)encCfg->getPLTMode(), encCfg->getGdrEnabled());
+#else
         m_pTempCS2[w][h]->create(chromaFormat, Area(0, 0, width, height), false, (bool)encCfg->getPLTMode());
         m_pBestCS2[w][h]->create(chromaFormat, Area(0, 0, width, height), false, (bool)encCfg->getPLTMode());
+#endif
       }
       else
       {
@@ -350,7 +360,7 @@ void EncCu::compressCtu( CodingStructure& cs, const UnitArea& area, const unsign
 // Protected member functions
 // ====================================================================================================================
 
-static int xCalcHADs8x8_ISlice(const Pel *piOrg, const int iStrideOrg)
+static int xCalcHADs8x8_ISlice(const Pel *piOrg, const int strideOrg)
 {
   int k, i, j, jj;
   int diff[64], m1[8][8], m2[8][8], m3[8][8], iSumHad = 0;
@@ -366,7 +376,7 @@ static int xCalcHADs8x8_ISlice(const Pel *piOrg, const int iStrideOrg)
     diff[k + 6] = piOrg[6];
     diff[k + 7] = piOrg[7];
 
-    piOrg += iStrideOrg;
+    piOrg += strideOrg;
   }
 
   //horizontal
@@ -994,11 +1004,9 @@ void EncCu::xCompressCU( CodingStructure*& tempCS, CodingStructure*& bestCS, Par
   {
     bestCS->prevQP[partitioner.chType] = bestCS->cus.back()->qp;
   }
-  if ((!slice.isIntra() || slice.getSPS()->getIBCFlag())
-    && partitioner.chType == CHANNEL_TYPE_LUMA
-    && bestCS->cus.size() == 1 && (bestCS->cus.back()->predMode == MODE_INTER || bestCS->cus.back()->predMode == MODE_IBC)
-    && bestCS->area.Y() == (*bestCS->cus.back()).Y()
-    )
+  if ((!slice.isIntra() || slice.getSPS()->getIBCFlag()) && partitioner.chType == CHANNEL_TYPE_LUMA
+      && bestCS->cus.size() == 1 && (CU::isInter(*bestCS->cus.back()) || CU::isIBC(*bestCS->cus.back()))
+      && bestCS->area.Y() == (*bestCS->cus.back()).Y())
   {
     const CodingUnit&     cu = *bestCS->cus.front();
 
@@ -1016,7 +1024,7 @@ void EncCu::xCompressCU( CodingStructure*& tempCS, CodingStructure*& bestCS, Par
   if (bestCS->cus.size() == 1) // no partition
   {
     CHECK(bestCS->cus[0]->tileIdx != bestCS->pps->getTileIdx(bestCS->area.lumaPos()), "Wrong tile index!");
-    if (bestCS->cus[0]->predMode == MODE_PLT)
+    if (CU::isPLT(*bestCS->cus[0]))
     {
       for (int i = compBegin; i < (compBegin + numComp); i++)
       {
@@ -1278,14 +1286,14 @@ void EncCu::xCheckModeSplit(CodingStructure *&tempCS, CodingStructure *&bestCS, 
       {
         for( int i = 0; i < bestSubCS->cus.size(); i++ )
         {
-          CHECK( bestSubCS->cus[i]->predMode != MODE_INTER, "all CUs must be inter mode in an Inter coding region (SCIPU)" );
+          CHECK(!CU::isInter(*bestSubCS->cus[i]), "all CUs must be inter mode in an Inter coding region (SCIPU)");
         }
       }
       else if( partitioner.isConsIntra() )
       {
         for( int i = 0; i < bestSubCS->cus.size(); i++ )
         {
-          CHECK( bestSubCS->cus[i]->predMode == MODE_INTER, "all CUs must not be inter mode in an Intra coding region (SCIPU)" );
+          CHECK(CU::isInter(*bestSubCS->cus[i]), "all CUs must not be inter mode in an Intra coding region (SCIPU)");
         }
       }
 
@@ -1637,7 +1645,9 @@ bool EncCu::xCheckRDCostIntra(CodingStructure *&tempCS, CodingStructure *&bestCS
           if( isLuma( partitioner.chType ) )
           {
             //ISP uses the value of the best cost so far (luma if it is the fast version) to avoid test non-necessary subpartitions
-            double bestCostSoFar = partitioner.isSepTree(*tempCS) ? m_modeCtrl->getBestCostWithoutSplitFlags() : bestCU && bestCU->predMode == MODE_INTRA ? bestCS->lumaCost : bestCS->cost;
+            double bestCostSoFar = partitioner.isSepTree(*tempCS)   ? m_modeCtrl->getBestCostWithoutSplitFlags()
+                                   : bestCU && CU::isIntra(*bestCU) ? bestCS->lumaCost
+                                                                    : bestCS->cost;
             if (partitioner.isSepTree(*tempCS) && encTestMode.maxCostAllowed < bestCostSoFar)
             {
               bestCostSoFar = encTestMode.maxCostAllowed;
@@ -1845,7 +1855,7 @@ bool EncCu::xCheckRDCostIntra(CodingStructure *&tempCS, CodingStructure *&bestCS
             {
               double bestCostDct2NoIsp = m_modeCtrl->getMtsFirstPassNoIspCost();
               double bestIspCost       = m_modeCtrl->getIspCost();
-              CHECKD( bestCostDct2NoIsp <= bestIspCost, "wrong cost!" );
+              CHECKD( cu.ispMode && bestCostDct2NoIsp <= bestIspCost, "wrong cost!" );
               double threshold = 1.4;
 
               double lfnstThreshold = 1.01 * threshold;
@@ -1862,7 +1872,7 @@ bool EncCu::xCheckRDCostIntra(CodingStructure *&tempCS, CodingStructure *&bestCS
               }
             }
             //now we check whether the second pass of SIZE_2Nx2N and the whole Intra SIZE_NxN should be skipped or not
-            if( !mtsFlag && !tempCS->slice->isIntra() && bestCU && bestCU->predMode != MODE_INTRA )
+            if (!mtsFlag && !tempCS->slice->isIntra() && bestCU && !CU::isIntra(*bestCU))
             {
               const double thEmtInterFastSkipIntra = 1.4; // Skip checking Intra if "2Nx2N using DCT2" is worse than best Inter mode
               if( costSize2Nx2NmtsFirstPass > thEmtInterFastSkipIntra * bestInterCost )
@@ -2339,7 +2349,6 @@ void EncCu::xCheckRDCostMerge2Nx2N( CodingStructure *&tempCS, CodingStructure *&
       cu.geoFlag          = false;
     //cu.affine
       cu.predMode         = MODE_INTER;
-    //cu.LICFlag
       cu.chromaQpAdj      = m_cuChromaQpOffsetIdxPlus1;
       cu.qp               = encTestMode.qp;
     //cu.emtFlag  is set below
@@ -2363,7 +2372,7 @@ void EncCu::xCheckRDCostMerge2Nx2N( CodingStructure *&tempCS, CodingStructure *&
         acMergeBuffer[uiMergeCand] = m_acRealMergeBuffer[uiMergeCand].getBuf(localUnitArea);
         acMergeBuffer[uiMergeCand].copyFrom(*singleMergeTempBuffer);
         pu.mvRefine = false;
-        if( mergeCtx.interDirNeighbours[uiMergeCand] == 3 && mergeCtx.mrgTypeNeighbours[uiMergeCand] == MRG_TYPE_DEFAULT_N )
+        if (mergeCtx.interDirNeighbours[uiMergeCand] == 3)
         {
           mergeCtx.mvFieldNeighbours[2*uiMergeCand].mv   = pu.mv[0];
           mergeCtx.mvFieldNeighbours[2*uiMergeCand+1].mv = pu.mv[1];
@@ -2711,7 +2720,6 @@ void EncCu::xCheckRDCostMerge2Nx2N( CodingStructure *&tempCS, CodingStructure *&
       cu.geoFlag          = false;
     //cu.affine
       cu.predMode         = MODE_INTER;
-    //cu.LICFlag
       cu.chromaQpAdj      = m_cuChromaQpOffsetIdxPlus1;
       cu.qp               = encTestMode.qp;
       PredictionUnit &pu  = tempCS->addPU( cu, partitioner.chType );
@@ -2925,20 +2933,20 @@ void EncCu::xCheckRDCostMergeGeo2Nx2N(CodingStructure *&tempCS, CodingStructure 
 
   CodingUnit &cu = tempCS->addCU(tempCS->area, pm.chType);
   pm.setCUData(cu);
-  cu.predMode = MODE_INTER;
-  cu.slice = tempCS->slice;
-  cu.tileIdx = tempCS->pps->getTileIdx(tempCS->area.lumaPos());
+  cu.predMode    = MODE_INTER;
+  cu.slice       = tempCS->slice;
+  cu.tileIdx     = tempCS->pps->getTileIdx(tempCS->area.lumaPos());
   cu.chromaQpAdj = m_cuChromaQpOffsetIdxPlus1;
-  cu.qp = encTestMode.qp;
-  cu.affine = false;
-  cu.mtsFlag = false;
-  cu.BcwIdx = BCW_DEFAULT;
-  cu.geoFlag = true;
-  cu.imv = 0;
-  cu.mmvdSkip = false;
-  cu.skip = false;
-  cu.mipFlag = false;
-  cu.bdpcmMode = 0;
+  cu.qp          = encTestMode.qp;
+  cu.affine      = false;
+  cu.mtsFlag     = false;
+  cu.bcwIdx      = BCW_DEFAULT;
+  cu.geoFlag     = true;
+  cu.imv         = 0;
+  cu.mmvdSkip    = false;
+  cu.skip        = false;
+  cu.mipFlag     = false;
+  cu.bdpcmMode   = 0;
 
   PredictionUnit &pu = tempCS->addPU(cu, pm.chType);
 #if GDR_ENABLED
@@ -3247,20 +3255,21 @@ void EncCu::xCheckRDCostMergeGeo2Nx2N(CodingStructure *&tempCS, CodingStructure 
       }
       CodingUnit &cu = tempCS->addCU(tempCS->area, pm.chType);
       pm.setCUData(cu);
-      cu.predMode = MODE_INTER;
-      cu.slice = tempCS->slice;
-      cu.tileIdx = tempCS->pps->getTileIdx(tempCS->area.lumaPos());
+      cu.predMode    = MODE_INTER;
+      cu.slice       = tempCS->slice;
+      cu.tileIdx     = tempCS->pps->getTileIdx(tempCS->area.lumaPos());
       cu.chromaQpAdj = m_cuChromaQpOffsetIdxPlus1;
-      cu.qp = encTestMode.qp;
-      cu.affine = false;
-      cu.mtsFlag = false;
-      cu.BcwIdx = BCW_DEFAULT;
-      cu.geoFlag = true;
-      cu.imv = 0;
-      cu.mmvdSkip = false;
-      cu.skip = false;
-      cu.mipFlag = false;
-      cu.bdpcmMode = 0;
+      cu.qp          = encTestMode.qp;
+      cu.affine      = false;
+      cu.mtsFlag     = false;
+      cu.bcwIdx      = BCW_DEFAULT;
+      cu.geoFlag     = true;
+      cu.imv         = 0;
+      cu.mmvdSkip    = false;
+      cu.skip        = false;
+      cu.mipFlag     = false;
+      cu.bdpcmMode   = 0;
+
       PredictionUnit &pu = tempCS->addPU(cu, pm.chType);
       pu.mergeFlag = true;
       pu.regularMergeFlag = false;
@@ -3436,12 +3445,12 @@ void EncCu::xCheckRDCostAffineMerge2Nx2N( CodingStructure *&tempCS, CodingStruct
         acMergeBuffer[uiMergeCand] = m_acMergeBuffer[uiMergeCand].getBuf( localUnitArea );
 
         // set merge information
-        pu.interDir = affineMergeCtx.interDirNeighbours[uiMergeCand];
-        pu.mergeFlag = true;
+        pu.interDir         = affineMergeCtx.interDirNeighbours[uiMergeCand];
+        pu.mergeFlag        = true;
         pu.regularMergeFlag = false;
-        pu.mergeIdx = uiMergeCand;
-        cu.affineType = affineMergeCtx.affineType[uiMergeCand];
-        cu.BcwIdx = affineMergeCtx.BcwIdx[uiMergeCand];
+        pu.mergeIdx         = uiMergeCand;
+        cu.affineType       = affineMergeCtx.affineType[uiMergeCand];
+        cu.bcwIdx           = affineMergeCtx.bcwIdx[uiMergeCand];
 
         pu.mergeType = affineMergeCtx.mergeType[uiMergeCand];
         if ( pu.mergeType == MRG_TYPE_SUBPU_ATMVP )
@@ -3558,7 +3567,7 @@ void EncCu::xCheckRDCostAffineMerge2Nx2N( CodingStructure *&tempCS, CodingStruct
       pu.mergeIdx = uiMergeCand;
       pu.interDir = affineMergeCtx.interDirNeighbours[uiMergeCand];
       cu.affineType = affineMergeCtx.affineType[uiMergeCand];
-      cu.BcwIdx = affineMergeCtx.BcwIdx[uiMergeCand];
+      cu.bcwIdx     = affineMergeCtx.bcwIdx[uiMergeCand];
 
       pu.mergeType = affineMergeCtx.mergeType[uiMergeCand];
       if ( pu.mergeType == MRG_TYPE_SUBPU_ATMVP )
@@ -3934,7 +3943,6 @@ void EncCu::xCheckRDCostIBCModeMerge2Nx2N(CodingStructure *&tempCS, CodingStruct
             mergeCtx.setMergeInfo(pu, mergeCand);
             PU::spanMotionInfo(pu, mergeCtx);
 
-            assert(mergeCtx.mrgTypeNeighbours[mergeCand] == MRG_TYPE_IBC); //  should be IBC candidate at this round
             const bool chroma = !pu.cu->isSepTree();
 #if GDR_ENABLED
             // redo validation again for Skip
@@ -4191,8 +4199,8 @@ void EncCu::xCheckRDCostInter( CodingStructure *&tempCS, CodingStructure *&bestC
     cu.qp          = encTestMode.qp;
     CU::addPUs(cu);
 
-    cu.BcwIdx       = g_BcwSearchOrder[bcwLoopIdx];
-    uint8_t bcwIdx  = cu.BcwIdx;
+    cu.bcwIdx       = g_BcwSearchOrder[bcwLoopIdx];
+    uint8_t bcwIdx  = cu.bcwIdx;
     bool    testBcw = (bcwIdx != BCW_DEFAULT);
 
 #if GDR_ENABLED
@@ -4423,8 +4431,8 @@ bool EncCu::xCheckRDCostInterIMV(CodingStructure *&tempCS, CodingStructure *&bes
     uint8_t bcwIdx;
     bool    affineAmvrEanbledFlag = !testAltHpelFilter && cu.slice->getSPS()->getAffineAmvrEnabledFlag();
 
-    cu.BcwIdx = g_BcwSearchOrder[bcwLoopIdx];
-    bcwIdx    = cu.BcwIdx;
+    cu.bcwIdx = g_BcwSearchOrder[bcwLoopIdx];
+    bcwIdx    = cu.bcwIdx;
     testBcw   = (bcwIdx != BCW_DEFAULT);
 
     cu.firstPU->interDir = 10;
@@ -4610,7 +4618,7 @@ void EncCu::xCalDebCost( CodingStructure &cs, Partitioner &partitioner, bool cal
   if ( calDist )
   {
     ComponentID compStr = ( cu->isSepTree() && !isLuma( partitioner.chType ) ) ? COMPONENT_Cb : COMPONENT_Y;
-    ComponentID compEnd = ( cu->isSepTree() && isLuma( partitioner.chType ) ) ? COMPONENT_Y : COMPONENT_Cr;
+    ComponentID compEnd = ( ( cu->isSepTree() && isLuma( partitioner.chType ) ) || cs.area.chromaFormat == CHROMA_400 ) ? COMPONENT_Y : COMPONENT_Cr;
     Distortion finalDistortion = 0;
     for ( int comp = compStr; comp <= compEnd; comp++ )
     {
@@ -4626,7 +4634,7 @@ void EncCu::xCalDebCost( CodingStructure &cs, Partitioner &partitioner, bool cal
   if ( anyEdgeAvai && m_pcEncCfg->getUseEncDbOpt() )
   {
     ComponentID compStr = ( cu->isSepTree() && !isLuma( partitioner.chType ) ) ? COMPONENT_Cb : COMPONENT_Y;
-    ComponentID compEnd = ( cu->isSepTree() &&  isLuma( partitioner.chType ) ) ? COMPONENT_Y : COMPONENT_Cr;
+    ComponentID compEnd = ( ( cu->isSepTree() &&  isLuma( partitioner.chType ) ) || cs.area.chromaFormat == CHROMA_400 ) ? COMPONENT_Y : COMPONENT_Cr;
 
     const UnitArea currCsArea = clipArea(cs.area, *cs.picture);
 
@@ -4765,7 +4773,15 @@ Distortion EncCu::getDistortionDb( CodingStructure &cs, CPelBuf org, CPelBuf rec
     }
     else
     {
-      dist += m_pcRdCost->getDistPart( org, reco, cs.sps->getBitDepth(toChannelType( compID ) ), compID, DF_SSE );
+      if ((isChroma(compID) && m_pcEncCfg->getReshapeIntraCMD()))
+      {
+        dist +=
+          m_pcRdCost->getDistPart(org, reco, cs.sps->getBitDepth(toChannelType(compID)), compID, DF_SSE_WTD, &orgLuma);
+      }
+      else
+      {
+        dist += m_pcRdCost->getDistPart( org, reco, cs.sps->getBitDepth(toChannelType( compID ) ), compID, DF_SSE );
+      }
     }
   }
   else
@@ -5149,7 +5165,7 @@ void EncCu::xEncodeInterResidual(CodingStructure *&tempCS, CodingStructure *&bes
   {
     if (equBcwCost != nullptr)
     {
-      if( tempCS->cost < ( *equBcwCost ) && cu->BcwIdx == BCW_DEFAULT )
+      if (tempCS->cost < (*equBcwCost) && cu->bcwIdx == BCW_DEFAULT)
       {
         ( *equBcwCost ) = tempCS->cost;
       }
@@ -5158,19 +5174,19 @@ void EncCu::xEncodeInterResidual(CodingStructure *&tempCS, CodingStructure *&bes
     {
       CHECK(equBcwCost == nullptr, "equBcwCost == nullptr");
     }
-    if( tempCS->slice->getCheckLDC() && !cu->imv && cu->BcwIdx != BCW_DEFAULT && tempCS->cost < m_bestBcwCost[1] )
+    if (tempCS->slice->getCheckLDC() && !cu->imv && cu->bcwIdx != BCW_DEFAULT && tempCS->cost < m_bestBcwCost[1])
     {
       if( tempCS->cost < m_bestBcwCost[0] )
       {
         m_bestBcwCost[1] = m_bestBcwCost[0];
         m_bestBcwCost[0] = tempCS->cost;
         m_bestBcwIdx[1] = m_bestBcwIdx[0];
-        m_bestBcwIdx[0] = cu->BcwIdx;
+        m_bestBcwIdx[0]  = cu->bcwIdx;
       }
       else
       {
         m_bestBcwCost[1] = tempCS->cost;
-        m_bestBcwIdx[1] = cu->BcwIdx;
+        m_bestBcwIdx[1]  = cu->bcwIdx;
       }
     }
   }

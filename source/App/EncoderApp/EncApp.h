@@ -77,9 +77,9 @@ private:
   int               m_iFrameRcvd;                 ///< number of received frames
   uint32_t          m_essentialBytes;
   uint32_t          m_totalBytes;
-  fstream&          m_bitstream;
+  std::fstream     &m_bitstream;
 #if JVET_O0756_CALCULATE_HDRMETRICS
-  std::chrono::duration<long long, ratio<1, 1000000000>> m_metricTime;
+  std::chrono::duration<long long, std::ratio<1, 1000000000>> m_metricTime;
 #endif
 
 private:
@@ -90,8 +90,7 @@ private:
   void xDestroyLib ();                           ///< destroy encoder class
 
   // file I/O
-  void xWriteOutput     ( int iNumEncoded, std::list<PelUnitBuf*>& recBufList
-                         );                      ///< write bitstream to file
+  void xWriteOutput(int numEncoded, std::list<PelUnitBuf *> &recBufList);   ///< write bitstream to file
   void rateStatsAccum   ( const AccessUnit& au, const std::vector<uint32_t>& stats);
   void printRateSummary ();
   void printChromaFormat();
@@ -110,7 +109,7 @@ private:
   bool m_flush;
 
 public:
-  EncApp( fstream& bitStream, EncLibCommon* encLibCommon );
+  EncApp(std::fstream &bitStream, EncLibCommon *encLibCommon);
   virtual ~EncApp();
 
   int   getMaxLayers() const { return m_maxLayers; }
@@ -122,7 +121,7 @@ public:
   void  outputAU( const AccessUnit& au );
 
 #if JVET_O0756_CALCULATE_HDRMETRICS
-  std::chrono::duration<long long, ratio<1, 1000000000>> getMetricTime()    const { return m_metricTime; };
+  std::chrono::duration<long long, std::ratio<1, 1000000000>> getMetricTime() const { return m_metricTime; };
 #endif
   VPS * getVPS() { return m_cEncLib.getVPS(); }
   int   getChromaFormatIDC() const { return m_cEncLib.getChromaFormatIdc(); }

@@ -477,12 +477,15 @@ const char *SEI::getSEIMessageString(SEI::PayloadType payloadType)
     case SEI::EXTENDED_DRAP_INDICATION:             return "Extended DRAP indication";
     case SEI::CONSTRAINED_RASL_ENCODING:            return "Constrained RASL encoding";
     case SEI::VDI_SEI_ENVELOPE:                     return "Video decoding interface SEI envelope";
-#if JVET_Z0120_SHUTTER_INTERVAL_SEI
     case SEI::SHUTTER_INTERVAL_INFO:                return "Shutter interval information";
-#endif
-#if JVET_Z0244
     case SEI::NEURAL_NETWORK_POST_FILTER_CHARACTERISTICS: return "Neural network post-filter characteristics";
     case SEI::NEURAL_NETWORK_POST_FILTER_ACTIVATION:      return "Neural network post-filter activation";
+#if JVET_AA0110_PHASE_INDICATION_SEI_MESSAGE
+    case SEI::PHASE_INDICATION:                     return "Phase Indication";
+#endif
+
+#if JVET_AA0102_JVET_AA2027_SEI_PROCESSING_ORDER
+    case SEI::SEI_PROCESSING_ORDER:                 return "SEI messages Processing order";
 #endif
     default:                                        return "Unknown";
   }

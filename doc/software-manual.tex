@@ -205,7 +205,7 @@ fontsize=\footnotesize}
 \maketitle
 \begin{abstract}
 This document is a user manual describing usage of the VTM reference software
-for the VVC project. It applies to version 17.0 of the software.
+for the VVC project. It applies to version 18.0 of the software.
 \end{abstract}
 
 \tableofcontents
@@ -610,7 +610,7 @@ Shorthand alternatives for the parameter that can be used on the command line ar
 \Option{InputFile (-i)} &
 %\ShortOption{-i} &
 \Default{\NotSet} &
-Specifies the input video file.
+Specifies the input video file. If the file extension is Y4M, picture width, picture height, input bitdepth, chroma format and frame rate from Y4M will override the input from cfg and command line options.
 
 Video data must be in a raw 4:2:0, or 4:2:2 planar format, 4:4:4 planar format (Y$'$CbCr, RGB or GBR), or in a raw 4:0:0 format. 
 
@@ -627,7 +627,7 @@ Specifies the output coded bit stream file.
 \Option{ReconFile (-o)} &
 %\ShortOption{-o} &
 \Default{\NotSet} &
-Specifies the output locally reconstructed video file. If more than one layer is encoded (i.e. MaxLayers > 1), a reconstructed file is written for each layer and the layer index is added as suffix to ReconFile. If one or more dots exist in the file name, the layer id is added before the last dot, e.g. 'reconst.yuv' becomes 'reconst0.yuv' for layer id 0, 'reconst' becomes 'reconst0'.
+Specifies the output locally reconstructed video file. If more than one layer is encoded (i.e. MaxLayers > 1), a reconstructed file is written for each layer and the layer index is added as suffix to ReconFile. If one or more dots exist in the file name, the layer id is added before the last dot, e.g. 'reconst.yuv' becomes 'reconst0.yuv' for layer id 0, 'reconst' becomes 'reconst0'. If the file extension is Y4M, picture width, picture height, bitdepth, chroma format and frame rate of the current encoding will be output to the Y4M file.
 \\
 
 \Option{SourceWidth (-wdt)}%
@@ -3733,6 +3733,8 @@ The table below lists the SEI messages defined for Version 1 and Range-Extension
   209 & Shutter Interval Information             & Table \ref{tab:sei-sii} \\
   210 & Neural network post-filter characteristics & Table \ref{tab:sei-nn-post-filter-characteristics} \\
   211 & Neural netowrk post-filter activation & Table \ref{tab:sei-nn-post-filter-activation} \\
+  212 & Phase indication                         & Table \ref{tab:sei-phase-indication} \\
+  213 & Processing order SEI messages            & Table \ref{tab:sei-processing order}\\
 \end{SEIListTable}
 %%
 %% SEI messages
@@ -3778,8 +3780,47 @@ Control generation of the film grain characteristics SEI message.
 \\
 \Option{SEIFGCAnalysisEnabled} &
 \Default{0} &
-Control adaptive film grain parameter estimation - film grain analysis.
+Control adaptive film grain parameter estimation - film grain analysis. If
+enabled, log2ScaleFactor, intensity intervals and model parameters will be
+determined by the encoder, based on a denoised input and a flat area mask,
+either internally generated or externally provided (see SEIFGCExternalDenoised
+and SEIFGCExternalMask)
 \\
+\Option{SEIFGCExternalMask} &
+\Default{""} &
+For film grain analysis, use this mask (yuv file) instead of internally
+generated. Zero values represent flat areas. Must be the same bit depth and
+chroma format as output.
+\\
+\Option{SEIFGCExternalDenoised} &
+\Default{""} &
+For film grain analysis, use this denoised video (yuv file) instead of
+internally generated. Must be the same bit depth and chroma format as output.
+\\
+\Option{SEIFGCTemporalFilterPastRefs} &
+\Default{"4"} &
+When internally generating a denoised picture for film grain analysis, use this
+number of past reference frames for the denoiser (specific to FGC analysis).
+\\
+\Option{SEIFGCTemporalFilterFutureRefs} &
+\Default{"4"} &
+When internally generating a denoised picture for film grain analysis, use this
+number of future reference frames for the denoiser (specific to FGC analysis).
+This should be set to zero in low-delay context.
+\\
+\Option{SEIFGCTemporalFilterStrengthFrame*} &
+\Default{""} &
+When internally generating a denoised picture for film grain analysis, use this
+filtering strength every * frame for the denoiser (specific to FGC analysis),
+where * is an integer. E.g. SEIFGCTemporalFilterStrengthFrame64 1.5 will
+enable the denoiser at every 64th frame with strength 1.5. Longer intervals
+overrides shorter when there are multiple matches.
+If nothing is specified, the strength is set by default to 1.5 for
+- every intra period in random-access mode
+- every frame in all-intra
+- every 2s in low-delay (i.e. intraPeriod < 1)
+\\
+
 \Option{SEIFGCCancelFlag} &
 \Default{0} &
 Specifies the persistence of any previous film grain characteristics SEI message in output order.
@@ -5342,6 +5383,10 @@ Specifies sii_num_units_in_shutter_interval for single entry.If multiple entries
   \Default{0} &
   Specifies the nnpfc_mode_idc of the \emph{i}-th neural network post-filter.
   \\
+  \Option{SEINNPostFilterCharacteristicsPurposeAndFormattingFlag\emph{i}} &
+  \Default{false} &
+  When true (non-zero) specifies, for the \emph{i}-th neural network post-filter, that the filter purpose, input formatting, output formatting and complexity are present.
+  \\
   \Option{SEINNPostFilterCharacteristicsPurpose\emph{i}} &
   \Default{0} &
   Specifies the purpose of the \emph{i}-th neural network post-filter.
@@ -5386,6 +5431,31 @@ Specifies sii_num_units_in_shutter_interval for single entry.If multiple entries
   \Option{SEINNPostFilterCharacteristicsInpTensorBitDepthMinus8\emph{i}} &
   \Default{0} &
   Specifies the bit depth of the input tensor - 8 for the \emph{i}-th neural network post-filter, when nnpfc_inp_sample_idc = 4.
+  \\
+  \Option{SEINNPostFilterCharacteristicsAuxInpIdc\emph{i}} &
+  \Default{0} &
+  Specifies that auxiliary input data may be present in the neural network input tensor for any allowed luma-only, chroma-only, and luma-chroma configuration.
+  \\
+  \Option{SEINNPostFilterCharacteristicsSepColDescriptionFlag\emph{i}} &
+  \Default{false} &
+  Specifies that the colour primaries, transfer characteristics, and matrix coefficients of the picture that results from the neural-network post filtering may be different than for the input to the filter.
+  \par
+  \begin{tabular}{p{0.49\columnwidth}}
+    When true (non-zero) the syntax elements nnpfc_colour_primaries, nnpfc_transfer_characteristic, and nnpfc_matrix_coeffs specify the colour primaries, transfer characteristics, and matrix coefficients of the picture that results from the neural-network post filtering. \\
+    When false the syntax elements nnpfc_colour_primaries, nnpfc_transfer_chracteristics, and nnpfc_matrix_coeffs are assumed to be the same as the input to the filter. \\
+  \end{tabular}
+  \\
+  \Option{SEINNPostFilterCharacteristicsColPrimaries\emph{i}} &
+  \Default{0} &
+  Specifies the colour primaries of the picture resulting from applying the neural-network post-filter specified in the SEI message, rather than the colour primaries used for the CLVS.
+  \\
+  \Option{SEINNPostFilterCharacteristicsTransCharacteristics\emph{i}} &
+  \Default{0} &
+  Specifies the transfer characteristics of the picture resulting from applying the neural-network post-filter specified in the SEI message, rather than the transfer characteristics used for the CLVS.
+  \\
+  \Option{SEINNPostFilterCharacteristicsMatrixCoeffs\emph{i}} &
+  \Default{0} &
+  Specifies the matrix coefficients of the picture resulting from applying the neural-network post-filter specified in the SEI message, rather than the matrix coefficients used for the CLVS
   \\
   \Option{SEINNPostFilterCharacteristicsInpOrderIdc\emph{i}} &
   \Default{0} &
@@ -5456,19 +5526,34 @@ Specifies sii_num_units_in_shutter_interval for single entry.If multiple entries
     0 & zero padding \\
     1 & replication padding \\
     2 & reflection padding \\
+    3 & wrap-around padding \\
+    4 & fixed padding \\
   \end{tabular}
+  \\
+  \Option{SEINNPostFilterCharacteristicsLumaPadding\emph{i}} &
+  \Default{0} &
+  Specifies the luma padding when when nnpfc_padding_type is equal to 4 of the \emph{i}-th neural network post-filter.
+  \\
+  \Option{SEINNPostFilterCharacteristicsCrPadding\emph{i}} &
+  \Default{0} &
+  Specifies the Cr padding when when nnpfc_padding_type is equal to 4 of the \emph{i}-th neural network post-filter.
+  \\
+  \Option{SEINNPostFilterCharacteristicsCbPadding\emph{i}} &
+  \Default{0} &
+  Specifies the Cb padding when when nnpfc_padding_type is equal to 4 of the \emph{i}-th neural network post-filter.
   \\
   \Option{SEINNPostFilterCharacteristicsComplexityIdc\emph{i}} &
   \Default{0} &
   Specifies the nnpfc_complexity_idc of the \emph{i}-th neural network post-filter.
   \\
-  \Option{SEINNPostFilterCharacteristicsParameterTypeFlag\emph{i}} &
-  \Default{false} &
-  Specifies the nnpfc_parameter_type_flag of the \emph{i}-th neural network post-filter.
+  \Option{SEINNPostFilterCharacteristicsParameterTypeIdc\emph{i}} &
+  \Default{0} &
+  Specifies the nnpfc_parameter_type_idc of the \emph{i}-th neural network post-filter.
   \par
   \begin{tabular}{cp{0.35\textwidth}}
-    false & Indicates that the \emph{i}-th neural network post-filter uses only integer parameters \\
-    true & Indicates that the \emph{i}-th neural network post-filter may use floating point or integer parameters \\
+    0 & Indicates that the \emph{i}-th neural network post-filter uses only integer parameters \\
+    1 & Indicates that the \emph{i}-th neural network post-filter may use floating point or integer parameters \\
+    2 & Indicates that the \emph{i}-th neural network post-filter may use binary parameters \\
   \end{tabular}
   \\
   \Option{SEINNPostFilterCharacteristicsLog2ParameterBitLengthMinus3\emph{i}} &
@@ -5495,6 +5580,15 @@ Specifies sii_num_units_in_shutter_interval for single entry.If multiple entries
   \Default{""} &
   Specifies the NNR bitstream of the \emph{i}-th neural network post-filter.
   \\
+  \Option{SEINNPostFilterCharacteristicsUriTag{i}} &
+  \Default{""} &
+  specifies that the post-processing filter of the \emph{i}-th neural network post-filter is a neural network identified by a specified tag URI.
+  \\
+  \Option{SEINNPostFilterCharacteristicsUri{i}} &
+  \Default{""} &
+  specifies that the post-processing filter of the \emph{i}-th neural network post-filter is a neural network information URI.
+
+  \\
 \end{OptionTableNoShorthand}
 
 \begin{OptionTableNoShorthand}{Neural network post-filter characteristics}{tab:sei-nn-post-filter-activation}
@@ -5506,6 +5600,64 @@ Specifies sii_num_units_in_shutter_interval for single entry.If multiple entries
   \Default{0} &
   Specifies the id of the neural network post-filter.
   \\
+\end{OptionTableNoShorthand}
+
+\begin{OptionTableNoShorthand}{Phase indication}{tab:sei-phase-indication}
+\Option{SEIPhaseIndicationFullResolution} &
+\Default{false} &
+Control generation of Phase Indication SEI messages for full resolution pictures.
+\\
+\Option{SEIPIHorPhaseNumFullResolution} &
+\Default{0} &
+Specifies the Horizontal Phase Numerator of Phase Indication SEI messages for full resolution pictures.
+\\
+\Option{SEIPIHorPhaseDenMinus1FullResolution} &
+\Default{0} &
+Specifies the Horizontal Phase Denominator minus 1 of Phase Indication SEI messages for full resolution pictures.
+\\
+\Option{SEIPIVerPhaseNumFullResolution} &
+\Default{0} &
+Specifies the Vertical Phase Numerator of Phase Indication SEI messages for full resolution pictures.
+\\
+\Option{SEIPIVerPhaseDenMinus1FullResolution} &
+\Default{0} &
+Specifies the Vertical Phase Denominator minus 1 of Phase Indication SEI messages for full resolution pictures.
+\\
+\Option{SEIPhaseIndicationReducedResolution} &
+\Default{false} &
+Control generation of Phase Indication SEI messages for reduced resolution pictures.
+\\
+\Option{SEIPIHorPhaseNumReducedResolution} &
+\Default{0} &
+Specifies the Horizontal Phase Numerator of Phase Indication SEI messages for reduced resolution pictures.
+\\
+\Option{SEIPIHorPhaseDenMinus1ReducedResolution} &
+\Default{0} &
+Specifies the Horizontal Phase Denominator minus 1 of Phase Indication SEI messages for reduced resolution pictures.
+\\
+\Option{SEIPIVerPhaseNumReducedResolution} &
+\Default{0} &
+Specifies the Vertical Phase Numerator of Phase Indication SEI messages for reduced resolution pictures.
+\\
+\Option{SEIPIVerPhaseDenMinus1ReducedResolution} &
+\Default{0} &
+Specifies the Vertical Phase Denominator minus 1 of Phase Indication SEI messages for reduced resolution pictures.
+\\
+\end{OptionTableNoShorthand}
+
+\begin{OptionTableNoShorthand}{Processing order SEI message encoder parameters}{tab:sei-processing order}
+\Option{SEIPOEnabled} &
+\Default{false} &
+Enables (true) or disables (false) the insertion of processing order SEI message.
+\\
+\Option{SEIPOPayLoadType\emph{i}} &
+\Default{0} &
+Specifies the value of payloadType for the \emph{i}-th SEI message for which information is provided in the SEI processing order SEI message.
+\\
+\Option{SEIPOProcessingOrder\emph{i}} &
+\Default{0} &
+Specifies the preferred order of processing any SEI message with payloadType equal to SEIPOPayLoadType\emph{i}.
+\\
 \end{OptionTableNoShorthand}
 
 %\Option{SEITimeCode} &
@@ -5612,7 +5764,7 @@ Defines the input bit stream file name.
 \Option{ReconFile (-o)} &
 %\ShortOption{-o} &
 \Default{\NotSet} &
-Defines the reconstructed video file name. If empty, no file is generated. If the bitstream contains multiple layer and no single target layer is specified (i.e. TargetOutputLayerSet=-1), a reconstructed file is written for each layer and the layer index is added as suffix to ReconFile. If one or more dots exist in the file name, the layer id is added before the last dot, e.g. 'decoded.yuv' becomes 'decoded0.yuv' for layer id 0, 'decoded' becomes 'decoded0'.
+Defines the reconstructed video file name. If empty, no file is generated. If the bitstream contains multiple layer and no single target layer is specified (i.e. TargetOutputLayerSet=-1), a reconstructed file is written for each layer and the layer index is added as suffix to ReconFile. If one or more dots exist in the file name, the layer id is added before the last dot, e.g. 'decoded.yuv' becomes 'decoded0.yuv' for layer id 0, 'decoded' becomes 'decoded0'. If the file extension is Y4M, picture width, picture height, bitdepth, chroma format and frame rate of the current decoding will be output to the Y4M file. As frame rate information is not mandatory in VVC bitstreams, best guess will be used. If no frame rate information is avaiable in a bitstream, a default frame rate (50 fps) will be output to the Y4M file.
 \\
 
 \Option{OplFile (-opl)} &

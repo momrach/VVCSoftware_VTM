@@ -95,6 +95,18 @@ void SEIReader::sei_read_flag(std::ostream *pOS, uint32_t& ruiCode, const char *
   }
 }
 
+#if JVET_AA0054_SPECIFY_NN_POST_FILTER_DATA
+void SEIReader::sei_read_string(std::ostream* os, std::string& code, const char* symbolName)
+{
+  READ_STRING(code, symbolName);
+  if (os)
+  {
+    (*os) << "  " << std::setw(55) << symbolName << ": " << code << "\n";
+  }
+}
+
+#endif
+
 static inline void output_sei_message_header(SEI &sei, std::ostream *pDecodedMessageOutputStream, uint32_t payloadSize)
 {
   if (pDecodedMessageOutputStream)
@@ -143,17 +155,18 @@ void SEIReader::parseSEImessage(InputBitstream* bs, SEIMessages& seis, const Nal
 
 void SEIReader::parseAndExtractSEIScalableNesting(InputBitstream* bs, const NalUnitType nalUnitType, const uint32_t nuh_layer_id, const VPS* vps, const SPS* sps, HRD &hrd, uint32_t payloadSize, std::vector<std::tuple<int, int, bool, uint32_t, uint8_t*, int, int>> *seiList)
 {
-  SEI *sei = NULL;
+  SEI *sei = nullptr;
   sei = new SEIScalableNesting;
   setBitstream(bs);
-  xParseSEIScalableNestingBinary((SEIScalableNesting&)*sei, nalUnitType, nuh_layer_id, payloadSize, vps, sps, hrd, NULL, seiList);
+  xParseSEIScalableNestingBinary((SEIScalableNesting &) *sei, nalUnitType, nuh_layer_id, payloadSize, vps, sps, hrd,
+                                 nullptr, seiList);
   int payloadBitsRemaining = getBitstream()->getNumBitsLeft();
   if (payloadBitsRemaining) /* more_data_in_payload() */
   {
     for (; payloadBitsRemaining > 9; payloadBitsRemaining--)
     {
       uint32_t reservedPayloadExtensionData;
-      sei_read_code ( NULL, 1, reservedPayloadExtensionData, "reserved_payload_extension_data");
+      sei_read_code(nullptr, 1, reservedPayloadExtensionData, "reserved_payload_extension_data");
     }
 
     /* 2 */
@@ -183,7 +196,7 @@ void SEIReader::parseAndExtractSEIScalableNesting(InputBitstream* bs, const NalU
 
 void SEIReader::getSEIDecodingUnitInfoDuiIdx(InputBitstream* bs, const NalUnitType nalUnitType, const uint32_t nuh_layer_id, HRD &hrd, uint32_t payloadSize, int& duiIdx)
 {
-  const SEIBufferingPeriod *bp = NULL;
+  const SEIBufferingPeriod *bp = nullptr;
   bp = hrd.getBufferingPeriodSEI();
   if (!bp)
   {
@@ -193,9 +206,9 @@ void SEIReader::getSEIDecodingUnitInfoDuiIdx(InputBitstream* bs, const NalUnitTy
   {
     InputBitstream bs2(*bs);
     setBitstream(&bs2);
-    SEI *sei = NULL;
+    SEI *sei = nullptr;
     sei = new SEIDecodingUnitInfo;
-    xParseSEIDecodingUnitInfo((SEIDecodingUnitInfo&) *sei, payloadSize, *bp, nuh_layer_id, NULL);
+    xParseSEIDecodingUnitInfo((SEIDecodingUnitInfo &) *sei, payloadSize, *bp, nuh_layer_id, nullptr);
     duiIdx = ((SEIDecodingUnitInfo&)*sei).m_decodingUnitIdx;
     delete sei;
     setBitstream(bs);
@@ -345,12 +358,10 @@ void SEIReader::xReadSEImessage(SEIMessages& seis, const NalUnitType nalUnitType
       sei = new SEIScalabilityDimensionInfo;
       xParseSEIScalabilityDimensionInfo((SEIScalabilityDimensionInfo&) *sei, payloadSize, pDecodedMessageOutputStream );
       break;
-#ifdef JVET_Z0046_Green_Metadata
     case SEI::GREEN_METADATA:
       sei = new SEIGreenMetadataInfo;
       xParseSEIGreenMetadataInfo((SEIGreenMetadataInfo&) *sei,  payloadSize, pDecodedMessageOutputStream);
       break;
-#endif
     case SEI::MULTIVIEW_ACQUISITION_INFO:
       sei = new SEIMultiviewAcquisitionInfo;
       xParseSEIMultiviewAcquisitionInfo((SEIMultiviewAcquisitionInfo&) *sei, payloadSize, pDecodedMessageOutputStream );
@@ -403,20 +414,32 @@ void SEIReader::xReadSEImessage(SEIMessages& seis, const NalUnitType nalUnitType
       sei = new SEIConstrainedRaslIndication;
       xParseSEIConstrainedRaslIndication((SEIConstrainedRaslIndication&) *sei, payloadSize, pDecodedMessageOutputStream);
       break;
-#if JVET_Z0120_SHUTTER_INTERVAL_SEI
     case SEI::SHUTTER_INTERVAL_INFO:
       sei = new SEIShutterIntervalInfo;
       xParseSEIShutterInterval((SEIShutterIntervalInfo&)*sei, payloadSize, pDecodedMessageOutputStream);
       break;
-#endif
-#if JVET_Z0244
     case SEI::NEURAL_NETWORK_POST_FILTER_CHARACTERISTICS:
       sei = new SEINeuralNetworkPostFilterCharacteristics;
+#if JVET_AA0054_CHROMA_FORMAT_FLAG
+      xParseSEINNPostFilterCharacteristics((SEINeuralNetworkPostFilterCharacteristics&)*sei, payloadSize, sps, pDecodedMessageOutputStream);
+#else
       xParseSEINNPostFilterCharacteristics((SEINeuralNetworkPostFilterCharacteristics&)*sei, payloadSize, pDecodedMessageOutputStream);
+#endif
       break;
     case SEI::NEURAL_NETWORK_POST_FILTER_ACTIVATION:
       sei = new SEINeuralNetworkPostFilterActivation;
       xParseSEINNPostFilterActivation((SEINeuralNetworkPostFilterActivation&)*sei, payloadSize, pDecodedMessageOutputStream);
+      break;
+#if JVET_AA0110_PHASE_INDICATION_SEI_MESSAGE
+    case SEI::PHASE_INDICATION:
+      sei = new SEIPhaseIndication;
+      xParseSEIPhaseIndication((SEIPhaseIndication&)*sei, payloadSize, pDecodedMessageOutputStream);
+      break;
+#endif
+#if JVET_AA0102_JVET_AA2027_SEI_PROCESSING_ORDER
+    case SEI::SEI_PROCESSING_ORDER:
+      sei = new SEIProcessingOrderInfo;
+      xParseSEIProcessingOrder((SEIProcessingOrderInfo&) *sei, payloadSize, pDecodedMessageOutputStream);
       break;
 #endif
     default:
@@ -549,7 +572,6 @@ void SEIReader::xParseSEIuserDataUnregistered(SEIuserDataUnregistered &sei, uint
   }
 }
 
-#if JVET_Z0120_SHUTTER_INTERVAL_SEI
 void SEIReader::xParseSEIShutterInterval(SEIShutterIntervalInfo& sei, uint32_t payloadSize, std::ostream *pDecodedMessageOutputStream)
 {
   int32_t i;
@@ -570,6 +592,26 @@ void SEIReader::xParseSEIShutterInterval(SEIShutterIntervalInfo& sei, uint32_t p
       sei_read_code(pDecodedMessageOutputStream, 32, val, "sub_layer_num_units_in_shutter_interval[ i ]");
       sei.m_siiSubLayerNumUnitsInSI[i] = val;
     }
+  }
+}
+
+#if JVET_AA0102_JVET_AA2027_SEI_PROCESSING_ORDER
+void SEIReader::xParseSEIProcessingOrder(SEIProcessingOrderInfo& sei, uint32_t payloadSize, std::ostream *decodedMessageOutputStream)
+{
+  uint32_t i,b;
+  uint32_t NumSEIMessages, val;
+  output_sei_message_header(sei, decodedMessageOutputStream, payloadSize);
+  //Here payload is in Bytes, Since "sei_payloadType" is 2 Bytes + "sei_payloadOrder" is 1 Byte so total = 3 Bytes
+  //To get Number of SEI messages, just do payloadSize/3
+  NumSEIMessages = payloadSize / 3;
+  sei.m_posPayloadType.resize(NumSEIMessages);
+  sei.m_posProcessingOrder.resize(NumSEIMessages);
+  for(i=0,b=0; b < payloadSize; i++,b+=3)
+  {
+    sei_read_code(decodedMessageOutputStream, 16, val, "sei_payloadType[i]");
+    sei.m_posPayloadType[i] = val;
+    sei_read_code(decodedMessageOutputStream, 8, val, "sei_processingOrder[i]");
+    sei.m_posProcessingOrder[i] = val;
   }
 }
 #endif
@@ -728,7 +770,6 @@ void SEIReader::xParseSEIScalableNesting(SEIScalableNesting& sei, const NalUnitT
 }
 
 
-#ifdef JVET_Z0046_Green_Metadata
 void SEIReader::xParseSEIGreenMetadataInfo(SEIGreenMetadataInfo& sei, uint32_t payloadSize, std::ostream *pDecodedMessageOutputStream)
 {
   uint32_t code;
@@ -873,7 +914,6 @@ void SEIReader::xParseSEIGreenMetadataInfo(SEIGreenMetadataInfo& sei, uint32_t p
   }
 }
 
-#endif
 
 
 void SEIReader::xParseSEIScalableNestingBinary(SEIScalableNesting& sei, const NalUnitType nalUnitType, const uint32_t nuhLayerId, uint32_t payloadSize, const VPS* vps, const SPS* sps, HRD &hrd, std::ostream* decodedMessageOutputStream, std::vector<std::tuple<int, int, bool, uint32_t, uint8_t*, int, int>> *seiList)
@@ -960,14 +1000,14 @@ void SEIReader::xParseSEIScalableNestingBinary(SEIScalableNesting& sei, const Na
     uint32_t val = 0;
     do
     {
-      sei_read_code(NULL, 8, val, "payload_type");
+      sei_read_code(nullptr, 8, val, "payload_type");
       payloadType += val;
     } while (val==0xFF);
 
     uint32_t payloadSize = 0;
     do
     {
-      sei_read_code(NULL, 8, val, "payload_size");
+      sei_read_code(nullptr, 8, val, "payload_size");
       payloadSize += val;
     } while (val==0xFF);
 
@@ -975,7 +1015,7 @@ void SEIReader::xParseSEIScalableNestingBinary(SEIScalableNesting& sei, const Na
     int duiIdx = 0;
     if (payloadType == SEI::DECODING_UNIT_INFO)
     {
-      const SEIBufferingPeriod *bp = NULL;
+      const SEIBufferingPeriod *bp = nullptr;
       bp = hrd.getBufferingPeriodSEI();
       if (!bp)
       {
@@ -986,9 +1026,9 @@ void SEIReader::xParseSEIScalableNestingBinary(SEIScalableNesting& sei, const Na
         InputBitstream *bs = getBitstream();
         InputBitstream bs2(*bs);
         setBitstream(&bs2);
-        SEI *sei = NULL;
+        SEI *sei = nullptr;
         sei = new SEIDecodingUnitInfo;
-        xParseSEIDecodingUnitInfo((SEIDecodingUnitInfo&) *sei, payloadSize, *bp, nuhLayerId, NULL);
+        xParseSEIDecodingUnitInfo((SEIDecodingUnitInfo &) *sei, payloadSize, *bp, nuhLayerId, nullptr);
         duiIdx = ((SEIDecodingUnitInfo&)*sei).m_decodingUnitIdx;
         delete sei;
         setBitstream(bs);
@@ -997,7 +1037,7 @@ void SEIReader::xParseSEIScalableNestingBinary(SEIScalableNesting& sei, const Na
     uint32_t numSubPics = sei.m_snSubpicFlag ? sei.m_snNumSubpics : 1;
     for (uint32_t j = 0; j < payloadSize; j++)
     {
-      sei_read_code(NULL, 8, val, "payload_content");
+      sei_read_code(nullptr, 8, val, "payload_content");
       payload[j] = (uint8_t)val;
     }
     if (sei.m_snOlsFlag)
@@ -2476,8 +2516,11 @@ void SEIReader::xParseSEIConstrainedRaslIndication( SEIConstrainedRaslIndication
   output_sei_message_header(sei, pDecodedMessageOutputStream, payloadSize);
 }
 
-#if JVET_Z0244
+#if JVET_AA0054_CHROMA_FORMAT_FLAG
+void SEIReader::xParseSEINNPostFilterCharacteristics(SEINeuralNetworkPostFilterCharacteristics& sei, uint32_t payloadSize, const SPS* sps, std::ostream* pDecodedMessageOutputStream)
+#else
 void SEIReader::xParseSEINNPostFilterCharacteristics(SEINeuralNetworkPostFilterCharacteristics& sei, uint32_t payloadSize, std::ostream *pDecodedMessageOutputStream)
+#endif
 {
   output_sei_message_header(sei, pDecodedMessageOutputStream, payloadSize);
   uint32_t val;
@@ -2488,18 +2531,73 @@ void SEIReader::xParseSEINNPostFilterCharacteristics(SEINeuralNetworkPostFilterC
   sei_read_uvlc( pDecodedMessageOutputStream, val, "nnpfc_mode_idc" );
   sei.m_modeIdc = val;
 
+#if JVET_AA0056_GATING_FILTER_CHARACTERISTICS
+  sei_read_flag(pDecodedMessageOutputStream, val, "nnpfc_purpose_and_formatting_flag");
+  sei.m_purposeAndFormattingFlag = val;
+
+  if (sei.m_purposeAndFormattingFlag)
+#else
   if (sei.m_modeIdc == 1)
+#endif
   {
     sei_read_uvlc(pDecodedMessageOutputStream, val, "nnpfc_purpose");
     sei.m_purpose = val;
 
+#if JVET_AA0054_CHROMA_FORMAT_FLAG
+    ChromaFormat chromaFormatIDC = sps->getChromaFormatIdc();
+    uint8_t SubWidthC;
+    uint8_t SubHeightC;
+    if (chromaFormatIDC == ChromaFormat::CHROMA_420)
+    {
+      SubWidthC = 2;
+      SubHeightC = 2;
+    }
+    else if (chromaFormatIDC == ChromaFormat::CHROMA_422)
+    {
+      SubWidthC = 2;
+      SubHeightC = 1;
+    }
+    else
+    {
+      SubWidthC = 1;
+      SubHeightC = 1;
+    }
+#endif
     if(sei.m_purpose == 2 || sei.m_purpose == 4)
     {
+#if JVET_AA0054_CHROMA_FORMAT_FLAG
+      sei_read_flag(pDecodedMessageOutputStream, val, "nnpfc_out_sub_c_flag");
+      sei.m_outSubCFlag = val;
+
+      CHECK(((SubWidthC == 2) && (SubHeightC == 1) && (sei.m_outSubCFlag == 0)), "If SubWidthC is equal to 2 and SubHeightC is equal to 1, nnpfc_out_sub_c_flag shall not be equal to 0");
+
+      if (sei.m_outSubCFlag)
+      {
+        sei.m_outSubWidthC = 1;
+        sei.m_outSubHeightC = 1;
+      }
+      else
+      {
+        sei.m_outSubWidthC = 2;
+        sei.m_outSubHeightC = 1;
+      }
+#else
       sei_read_flag(pDecodedMessageOutputStream, val, "nnpfc_out_sub_width_c_flag");
       sei.m_outSubWidthCFlag = val;
       sei_read_flag(pDecodedMessageOutputStream, val, "nnpfc_out_sub_height_c_flag");
       sei.m_outSubHeightCFlag = val;
+#endif
     }
+#if JVET_AA0054_CHROMA_FORMAT_FLAG
+    else
+    {
+      sei.m_outSubWidthC = SubWidthC;
+      sei.m_outSubHeightC = SubHeightC;
+    }
+#if JVET_AA0054_CHROMA_UPSAMPLING_CONSTRAINT
+    CHECK(((SubWidthC == 1) && (SubHeightC == 1)) && ((sei.m_purpose == 2) || (sei.m_purpose == 4)), "If SubWidthC is equal to 1 and SubHeightC is equal to 1, nnpfc_purpose shall not be equal to 2 or 4");
+#endif
+#endif
     if(sei.m_purpose == 3 || sei.m_purpose == 4)
     {
       sei_read_flag(pDecodedMessageOutputStream, val, "nnpfc_pic_width_in_luma_samples");
@@ -2519,6 +2617,22 @@ void SEIReader::xParseSEINNPostFilterCharacteristics(SEINeuralNetworkPostFilterC
       sei_read_uvlc(pDecodedMessageOutputStream, val, "nnpfc_inp_tensor_bitdepth_minus8");
       sei.m_inpTensorBitDepthMinus8 = val;
     }
+#if JVET_AA0100_SEPERATE_COLOR_CHARACTERISTICS
+    sei_read_uvlc(pDecodedMessageOutputStream,val,"nnpfc_aux_inp_idc");
+    sei.m_AuxInpIdc = val;
+    sei_read_flag(pDecodedMessageOutputStream,val,"nnpfc_sep_col_desc_flag");
+    sei.m_SepColDescriptionFlag = val;
+
+    if(sei.m_SepColDescriptionFlag)
+  {
+      sei_read_code(pDecodedMessageOutputStream, 8, val,"nnpfc_col_primaries");
+      sei.m_ColPrimaries = val;
+      sei_read_code(pDecodedMessageOutputStream, 8, val,"nnpfc_trans_characteristics");
+      sei.m_TransCharacteristics = val;
+      sei_read_code(pDecodedMessageOutputStream, 8, val,"nnpfc_matrix_coeffs");
+      sei.m_MatrixCoeffs = val;
+    }
+#endif
 
     sei_read_uvlc(pDecodedMessageOutputStream, val, "nnpfc_inp_order_idc");
     sei.m_inpOrderIdc = val;
@@ -2550,6 +2664,20 @@ void SEIReader::xParseSEINNPostFilterCharacteristics(SEINeuralNetworkPostFilterC
     sei_read_uvlc(pDecodedMessageOutputStream, val, "nnpfc_padding_type");
     sei.m_paddingType = val;
 
+#if JVET_AA0055_SIGNAL_ADDITIONAL_PADDING
+    if (sei.m_paddingType == NNPC_PaddingType::FIXED_PADDING)
+    {
+      sei_read_uvlc(pDecodedMessageOutputStream, val, "nnpfc_luma_padding_val");
+      sei.m_lumaPadding = val;
+
+      sei_read_uvlc(pDecodedMessageOutputStream, val, "nnpfc_cb_padding_val");
+      sei.m_cbPadding = val;
+
+      sei_read_uvlc(pDecodedMessageOutputStream, val, "nnpfc_cr_padding_val");
+      sei.m_crPadding = val;
+    }
+#endif
+
     sei_read_uvlc(pDecodedMessageOutputStream, val, "nnpfc_complexity_idc");
     sei.m_complexityIdc = val;
 
@@ -2557,13 +2685,27 @@ void SEIReader::xParseSEINNPostFilterCharacteristics(SEINeuralNetworkPostFilterC
     {
       if(sei.m_complexityIdc == 1)
       {
+#if JVET_AA0055_SUPPORT_BINARY_NEURAL_NETWORK
+        sei_read_code(pDecodedMessageOutputStream, 2, val, "nnpfc_parameter_type_idc");
+        sei.m_parameterTypeIdc = val;
+        if (sei.m_parameterTypeIdc != 2)
+        {
+          sei_read_code(pDecodedMessageOutputStream, 2, val, "nnpfc_log2_parameter_bit_length_minus3");
+          sei.m_log2ParameterBitLengthMinus3 = val;
+        }
+#else
         sei_read_flag(pDecodedMessageOutputStream, val, "nnpfc_parameter_type_flag");
         sei.m_parameterTypeFlag = val;
 
         sei_read_code(pDecodedMessageOutputStream, 2, val, "nnpfc_log2_parameter_bit_length_minus3");
         sei.m_log2ParameterBitLengthMinus3 = val;
+#endif
 
+#if JVET_AA0067_NNPFC_SEI_FIX
+        sei_read_code(pDecodedMessageOutputStream, 6, val, "nnpfc_num_parameters_idc");
+#else
         sei_read_code(pDecodedMessageOutputStream, 8, val, "nnpfc_num_parameters_idc");
+#endif
         sei.m_numParametersIdc = val;
 
         sei_read_uvlc(pDecodedMessageOutputStream, val, "nnpfc_num_kmac_operations_idc");
@@ -2571,6 +2713,25 @@ void SEIReader::xParseSEINNPostFilterCharacteristics(SEINeuralNetworkPostFilterC
       }
     }
   }
+#if JVET_AA0054_SPECIFY_NN_POST_FILTER_DATA
+  if (sei.m_modeIdc == POST_FILTER_MODE::URI)
+  {
+    std::string val2;
+    while (!isByteAligned())
+    {
+      sei_read_flag(pDecodedMessageOutputStream, val, "nnpfc_reserved_zero_bit");
+      CHECK(val != 0, "nnpfc_reserved_zero_bit not equal to zero");
+    }
+
+    sei_read_string(pDecodedMessageOutputStream, val2, "nnpfc_uri_tag");
+    sei.m_uriTag = val2;
+
+    val2 = "";
+    sei_read_string(pDecodedMessageOutputStream, val2, "nnpfc_uri");
+    sei.m_uri = val2;
+  }
+#endif
+
   if (sei.m_modeIdc == 1)
   {
     while (!isByteAligned())
@@ -2602,6 +2763,25 @@ void SEIReader::xParseSEINNPostFilterActivation(SEINeuralNetworkPostFilterActiva
 
   sei_read_uvlc( pDecodedMessageOutputStream, val, "nnpfa_id" );
   sei.m_id =val;
+}
+
+#if JVET_AA0110_PHASE_INDICATION_SEI_MESSAGE
+void SEIReader::xParseSEIPhaseIndication(SEIPhaseIndication& sei, uint32_t payloadSize, std::ostream* pDecodedMessageOutputStream)
+{
+  output_sei_message_header(sei, pDecodedMessageOutputStream, payloadSize);
+  uint32_t val;
+
+  sei_read_code(pDecodedMessageOutputStream, 8, val, "hor_phase_num");
+  sei.m_horPhaseNum = val;
+  sei_read_code(pDecodedMessageOutputStream, 8, val, "hor_phase_den_minus1");
+  sei.m_horPhaseDenMinus1 = val;
+  sei_read_code(pDecodedMessageOutputStream, 8, val, "ver_phase_num");
+  sei.m_verPhaseNum = val;
+  sei_read_code(pDecodedMessageOutputStream, 8, val, "ver_phase_den_minus1");
+  sei.m_verPhaseDenMinus1 = val;
+
+  CHECK(sei.m_horPhaseNum > sei.m_horPhaseDenMinus1 + 1, "The value of hor_phase_num shall be in the range of 0 to hor_phase_den_minus1 + 1, inclusive");
+  CHECK(sei.m_verPhaseNum > sei.m_verPhaseDenMinus1 + 1, "The value of ver_phase_num shall be in the range of 0 to ver_phase_den_minus1 + 1, inclusive");
 }
 #endif
 

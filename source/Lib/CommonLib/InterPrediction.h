@@ -86,6 +86,9 @@ protected:
 
   int                  m_iRefListIdx;
   PelStorage           m_geoPartBuf[2];
+
+  static constexpr int MVBUFFER_SIZE = MAX_CU_SIZE / MIN_PU_SIZE;
+
   Mv*                  m_storedMv;
  /*buffers for bilinear Filter data for DMVR refinement*/
   Pel*                 m_cYuvPredTempDMVRL0;
@@ -103,11 +106,15 @@ protected:
                              Mv(-2, 2), Mv(-1, 2), Mv(0, 2), Mv(1, 2), Mv(2, 2) };
   uint64_t m_SADsArray[((2 * DMVR_NUM_ITERATION) + 1) * ((2 * DMVR_NUM_ITERATION) + 1)];
 
-  Pel                  m_gradBuf[2][(AFFINE_MIN_BLOCK_SIZE + 2) * (AFFINE_MIN_BLOCK_SIZE + 2)];
-  int                  m_dMvBuf[2][16 * 2];
-  bool                 m_skipPROF;
-  bool                 m_encOnly;
-  bool                 m_isBi;
+  static constexpr int AFFINE_SUBBLOCK_WIDTH_EXT  = AFFINE_SUBBLOCK_SIZE + 2 * PROF_BORDER_EXT_W;
+  static constexpr int AFFINE_SUBBLOCK_HEIGHT_EXT = AFFINE_SUBBLOCK_SIZE + 2 * PROF_BORDER_EXT_H;
+
+  Pel m_gradBuf[2][AFFINE_SUBBLOCK_WIDTH_EXT * AFFINE_SUBBLOCK_HEIGHT_EXT];
+
+  // PROF skip flags for encoder speedup
+  bool m_skipProf{ false };
+  bool m_skipProfCond{ false };
+  bool m_biPredSearchAffine{ false };
 
   Pel*                 m_gradX0;
   Pel*                 m_gradY0;
@@ -120,14 +127,12 @@ protected:
   void xIntraBlockCopy          (PredictionUnit &pu, PelUnitBuf &predBuf, const ComponentID compID);
   int             rightShiftMSB(int numer, int    denom);
   void            applyBiOptFlow(const PredictionUnit &pu, const CPelUnitBuf &yuvSrc0, const CPelUnitBuf &yuvSrc1, const int &refIdx0, const int &refIdx1, PelUnitBuf &yuvDst, const BitDepths &clipBitDepths);
-  void xPredInterUni            ( const PredictionUnit& pu, const RefPicList& eRefPicList, PelUnitBuf& pcYuvPred, const bool& bi
-                                  , const bool& bioApplied
-                                  , const bool luma, const bool chroma
-  );
+  void xPredInterUni(const PredictionUnit &pu, const RefPicList &eRefPicList, PelUnitBuf &pcYuvPred, const bool bi,
+                     const bool bioApplied, const bool luma, const bool chroma);
   void xPredInterBi(PredictionUnit &pu, PelUnitBuf &pcYuvPred, const bool luma = true, const bool chroma = true,
                     PelUnitBuf *yuvPredTmp = nullptr);
   void xPredInterBlk(const ComponentID &compID, const PredictionUnit &pu, const Picture *refPic, const Mv &_mv,
-                     PelUnitBuf &dstPic, const bool &bi, const ClpRng &clpRng, const bool &bioApplied, bool isIBC,
+                     PelUnitBuf &dstPic, const bool bi, const ClpRng &clpRng, const bool bioApplied, bool isIBC,
                      const std::pair<int, int> scalingRatio = SCALE_1X, SizeType dmvrWidth = 0, SizeType dmvrHeight = 0,
                      bool bilinearMC = false, Pel *srcPadBuf = nullptr, int32_t srcPadStride = 0);
 
@@ -137,12 +142,16 @@ protected:
   void xCalcBlkGradient         (int sx, int sy, int    *arraysGx2, int     *arraysGxGy, int     *arraysGxdI, int     *arraysGy2, int     *arraysGydI, int     &sGx2, int     &sGy2, int     &sGxGy, int     &sGxdI, int     &sGydI, int width, int height, int unitSize);
   void xWeightedAverage(const PredictionUnit &pu, const CPelUnitBuf &pcYuvSrc0, const CPelUnitBuf &pcYuvSrc1,
                         PelUnitBuf &pcYuvDst, const BitDepths &clipBitDepths, const ClpRngs &clpRngs,
-                        const bool &bioApplied, const bool lumaOnly = false, const bool chromaOnly = false,
+                        const bool bioApplied, const bool lumaOnly = false, const bool chromaOnly = false,
                         PelUnitBuf *yuvDstTmp = nullptr);
 #if GDR_ENABLED
-  bool xPredAffineBlk           ( const ComponentID& compID, const PredictionUnit& pu, const Picture* refPic, const Mv* _mv, PelUnitBuf& dstPic, const bool& bi, const ClpRng& clpRng, const bool genChromaMv = false, const std::pair<int, int> scalingRatio = SCALE_1X );
+  bool xPredAffineBlk(const ComponentID &compID, const PredictionUnit &pu, const Picture *refPic, const Mv *_mv,
+                      PelUnitBuf &dstPic, const bool bi, const ClpRng &clpRng, const bool genChromaMv = false,
+                      const std::pair<int, int> scalingRatio = SCALE_1X);
 #else
-  void xPredAffineBlk           ( const ComponentID& compID, const PredictionUnit& pu, const Picture* refPic, const Mv* _mv, PelUnitBuf& dstPic, const bool& bi, const ClpRng& clpRng, const bool genChromaMv = false, const std::pair<int, int> scalingRatio = SCALE_1X );
+  void xPredAffineBlk(const ComponentID &compID, const PredictionUnit &pu, const Picture *refPic, const Mv *_mv,
+                      PelUnitBuf &dstPic, const bool bi, const ClpRng &clpRng, const bool genChromaMv = false,
+                      const std::pair<int, int> scalingRatio = SCALE_1X);
 #endif
 
   static bool xCheckIdenticalMotion( const PredictionUnit& pu );
@@ -197,7 +206,10 @@ public:
   void resetVPDUforIBC(const ChromaFormat chromaFormatIDC, const int ctuSize, const int vSize, const int xPos, const int yPos);
   bool isLumaBvValid(const int ctuSize, const int xCb, const int yCb, const int width, const int height, const int xBv, const int yBv);
 
-  bool xPredInterBlkRPR( const std::pair<int, int>& scalingRatio, const PPS& pps, const CompArea &blk, const Picture* refPic, const Mv& mv, Pel* dst, const int dstStride, const bool bi, const bool wrapRef, const ClpRng& clpRng, const int filterIndex, const bool useAltHpelIf = false );
+  bool xPredInterBlkRPR(const std::pair<int, int> &scalingRatio, const PPS &pps, const CompArea &blk,
+                        const Picture *refPic, const Mv &mv, Pel *dst, const int dstStride, const bool bi,
+                        const bool wrapRef, const ClpRng &clpRng, const InterpolationFilter::Filter filterIndex,
+                        const bool useAltHpelIf = false);
 };
 
 //! \}

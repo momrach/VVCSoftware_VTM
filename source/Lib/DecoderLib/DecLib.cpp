@@ -403,7 +403,7 @@ bool tryDecodePicture( Picture* pcEncPic, const int expectedPoc, const std::stri
 //! \{
 
 DecLib::DecLib()
-  : m_iMaxRefPicNum(0)
+  : m_maxRefPicNum(0)
   , m_isFirstGeneralHrd(true)
   , m_prevGeneralHrdParams()
   , m_associatedIRAPDecodingOrderNumber{ 0 }
@@ -582,8 +582,11 @@ void DecLib::deletePicBuffer ( )
 Picture* DecLib::xGetNewPicBuffer( const SPS &sps, const PPS &pps, const uint32_t temporalLayer, const int layerId )
 {
   Picture * pcPic = nullptr;
-  m_iMaxRefPicNum = ( m_vps == nullptr || m_vps->m_numLayersInOls[m_vps->m_targetOlsIdx] == 1 ) ? sps.getMaxDecPicBuffering( temporalLayer ) : m_vps->getMaxDecPicBuffering( temporalLayer );     // m_uiMaxDecPicBuffering has the space for the picture currently being decoded
-  if (m_cListPic.size() < (uint32_t)m_iMaxRefPicNum)
+  // getMaxDecPicBuffering() has space for the picture currently being decoded
+  m_maxRefPicNum = (m_vps == nullptr || m_vps->m_numLayersInOls[m_vps->m_targetOlsIdx] == 1)
+                     ? sps.getMaxDecPicBuffering(temporalLayer)
+                     : m_vps->getMaxDecPicBuffering(temporalLayer);
+  if (m_cListPic.size() < (uint32_t) m_maxRefPicNum)
   {
     pcPic = new Picture();
 
@@ -622,7 +625,7 @@ Picture* DecLib::xGetNewPicBuffer( const SPS &sps, const PPS &pps, const uint32_
   if( ! bBufferIsAvailable )
   {
     //There is no room for this picture, either because of faulty encoder or dropped NAL. Extend the buffer.
-    m_iMaxRefPicNum++;
+    m_maxRefPicNum++;
 
     pcPic = new Picture();
 
@@ -676,23 +679,23 @@ void DecLib::executeLoopFilters()
 
   if (cs.sps->getUseLmcs() && cs.picHeader->getLmcsEnabledFlag())
   {
-      const PreCalcValues& pcv = *cs.pcv;
-      for (uint32_t yPos = 0; yPos < pcv.lumaHeight; yPos += pcv.maxCUHeight)
+    const PreCalcValues &pcv = *cs.pcv;
+    for (uint32_t yPos = 0; yPos < pcv.lumaHeight; yPos += pcv.maxCUHeight)
+    {
+      for (uint32_t xPos = 0; xPos < pcv.lumaWidth; xPos += pcv.maxCUWidth)
       {
-        for (uint32_t xPos = 0; xPos < pcv.lumaWidth; xPos += pcv.maxCUWidth)
+        const CodingUnit *cu = cs.getCU(Position(xPos, yPos), CHANNEL_TYPE_LUMA);
+        if (cu->slice->getLmcsEnabledFlag())
         {
-          const CodingUnit* cu = cs.getCU(Position(xPos, yPos), CHANNEL_TYPE_LUMA);
-          if (cu->slice->getLmcsEnabledFlag())
-          {
-            const uint32_t width = (xPos + pcv.maxCUWidth > pcv.lumaWidth) ? (pcv.lumaWidth - xPos) : pcv.maxCUWidth;
-            const uint32_t height = (yPos + pcv.maxCUHeight > pcv.lumaHeight) ? (pcv.lumaHeight - yPos) : pcv.maxCUHeight;
-            const UnitArea area(cs.area.chromaFormat, Area(xPos, yPos, width, height));
-            cs.getRecoBuf(area).get(COMPONENT_Y).rspSignal(m_cReshaper.getInvLUT());
-          }
+          const uint32_t width  = (xPos + pcv.maxCUWidth > pcv.lumaWidth) ? (pcv.lumaWidth - xPos) : pcv.maxCUWidth;
+          const uint32_t height = (yPos + pcv.maxCUHeight > pcv.lumaHeight) ? (pcv.lumaHeight - yPos) : pcv.maxCUHeight;
+          const UnitArea area(cs.area.chromaFormat, Area(xPos, yPos, width, height));
+          cs.getRecoBuf(area).get(COMPONENT_Y).rspSignal(m_cReshaper.getInvLUT());
         }
       }
-      m_cReshaper.setRecReshaped(false);
-      m_cSAO.setReshaper(&m_cReshaper);
+    }
+    m_cReshaper.setRecReshaped(false);
+    m_cSAO.setReshaper(&m_cReshaper);
   }
   // deblocking filter
   m_deblockingFilter.deblockingFilterPic( cs );
@@ -796,8 +799,14 @@ void DecLib::finishPicture(int &poc, PicList *&rpcListPic, MsgLevel msgl, bool a
     c += 32;  // tolower
   }
 
-  if (pcSlice->isDRAP()) c = 'D';
-  if (pcSlice->getEdrapRapId() > 0) c = 'E';
+  if (pcSlice->isDRAP())
+  {
+    c = 'D';
+  }
+  if (pcSlice->getEdrapRapId() > 0)
+  {
+    c = 'E';
+  }
 
   //-- For time output for each slice
   msg( msgl, "POC %4d LId: %2d TId: %1d ( %s, %c-SLICE, QP%3d ) ", pcSlice->getPOC(), pcSlice->getPic()->layerId,
@@ -951,7 +960,9 @@ void DecLib::finishPicture(int &poc, PicList *&rpcListPic, MsgLevel msgl, bool a
   m_pcPic->destroyTempBuffers();
   m_pcPic->cs->destroyCoeffs();
   m_pcPic->cs->releaseIntermediateData();
+#if !GDR_ENABLED
   m_pcPic->cs->picHeader->initPicHeader();
+#endif
   m_puCounter++;
 }
 
@@ -1029,7 +1040,6 @@ void DecLib::xCreateLostPicture( int iLostPoc, const int layerId )
   {
     m_pocRandomAccess = iLostPoc;
   }
-
 }
 
 void  DecLib::xCreateUnavailablePicture( const PPS *pps, const int iUnavailablePoc, const bool longTermFlag, const int temporalId, const int layerId, const bool interLayerRefPicFlag )
@@ -1044,6 +1054,8 @@ void  DecLib::xCreateUnavailablePicture( const PPS *pps, const int iUnavailableP
   cFillPic->cs->vps = m_parameterSetManager.getVPS(sps->getVPSId());
   cFillPic->cs->create(cFillPic->cs->sps->getChromaFormatIdc(), Area(0, 0, cFillPic->cs->pps->getPicWidthInLumaSamples(), cFillPic->cs->pps->getPicHeightInLumaSamples()), true, (bool)(cFillPic->cs->sps->getPLTMode()));
   cFillPic->allocateNewSlice();
+  cFillPic->m_chromaFormatIDC = sps->getChromaFormatIdc();
+  cFillPic->m_bitDepths = sps->getBitDepths();
 
   cFillPic->slices[0]->initSlice();
 
@@ -1081,6 +1093,7 @@ void  DecLib::xCreateUnavailablePicture( const PPS *pps, const int iUnavailableP
     m_pocRandomAccess = iUnavailablePoc;
   }
 }
+
 void DecLib::checkPicTypeAfterEos()
 {
   int layerId = m_pcPic->slices[0]->getNalUnitLayerId();
@@ -1440,6 +1453,18 @@ void DecLib::resetPictureSeiNalus()
   }
 }
 
+/**
+ - Reset list of Prefix SEI NAL units from the current picture
+ */
+void DecLib::resetPrefixSeiNalus()
+{
+  while (!m_prefixSEINALUs.empty())
+  {
+    delete m_prefixSEINALUs.front();
+    m_prefixSEINALUs.pop_front();
+  }
+}
+
 void DecLib::checkSeiContentInAccessUnit()
 {
   if (m_accessUnitSeiNalus.empty())
@@ -1492,6 +1517,11 @@ void DecLib::checkSeiContentInAccessUnit()
         payloadType += val;
       } while (val==0xFF);
 
+      if (payloadType == SEI::USER_DATA_REGISTERED_ITU_T_T35 || payloadType == SEI::USER_DATA_UNREGISTERED)
+      {
+        break;
+      }
+
       uint32_t payloadSize = 0;
       do
       {
@@ -1499,7 +1529,7 @@ void DecLib::checkSeiContentInAccessUnit()
         payloadSize += val;
       } while (val==0xFF);
 
-      if (payloadType != SEI::SCALABLE_NESTING && payloadType != SEI::USER_DATA_REGISTERED_ITU_T_T35 && payloadType != SEI::USER_DATA_UNREGISTERED)
+      if (payloadType != SEI::SCALABLE_NESTING)
       {
         if (payloadType == SEI::BUFFERING_PERIOD || payloadType == SEI::PICTURE_TIMING || payloadType == SEI::DECODING_UNIT_INFO || payloadType == SEI::SUBPICTURE_LEVEL_INFO)
         {
@@ -1722,6 +1752,7 @@ void activateAPS(PicHeader* picHeader, Slice* pSlice, ParameterSetManager& param
       }
     }
   }
+
   if (pSlice->getAlfEnabledFlag(COMPONENT_Cb)||pSlice->getAlfEnabledFlag(COMPONENT_Cr) )
   {
     //chroma APS
@@ -1957,14 +1988,11 @@ void DecLib::xActivateParameterSets( const InputNALUnit nalu )
     //  Get a new picture buffer. This will also set up m_pcPic, and therefore give us a SPS and PPS pointer that we can use.
     m_pcPic = xGetNewPicBuffer( *sps, *pps, m_apcSlicePilot->getTLayer(), layerId );
 
-#if GDR_ENABLED
-    PicHeader *picHeader = new PicHeader;
-    *picHeader = m_picHeader;
-    m_apcSlicePilot->setPicHeader(picHeader);
-    m_pcPic->finalInit(vps, *sps, *pps, picHeader, apss, lmcsAPS, scalinglistAPS);
-#else
     m_pcPic->finalInit( vps, *sps, *pps, &m_picHeader, apss, lmcsAPS, scalinglistAPS );
+#if GDR_ENABLED
+    m_apcSlicePilot->setPicHeader(m_pcPic->cs->picHeader);
 #endif
+
     m_pcPic->createGrainSynthesizer(m_firstPictureInSequence, &m_grainCharacteristic, &m_grainBuf, pps->getPicWidthInLumaSamples(), pps->getPicHeightInLumaSamples(), sps->getChromaFormatIdc(), sps->getBitDepth(CHANNEL_TYPE_LUMA));
     m_pcPic->createColourTransfProcessor(m_firstPictureInSequence, &m_colourTranfParams, &m_invColourTransfBuf, pps->getPicWidthInLumaSamples(), pps->getPicHeightInLumaSamples(), sps->getChromaFormatIdc(), sps->getBitDepth(CHANNEL_TYPE_LUMA));
     m_firstPictureInSequence = false;
@@ -1978,6 +2006,9 @@ void DecLib::xActivateParameterSets( const InputNALUnit nalu )
 
     // we now have a real slice:
     Slice *pSlice = m_pcPic->slices[m_uiSliceSegmentIdx];
+#if GDR_ENABLED
+    pSlice->setPicHeader(m_pcPic->cs->picHeader);
+#endif
 
     // Update the PPS and SPS pointers with the ones of the picture.
     pps=pSlice->getPPS();
@@ -2127,21 +2158,22 @@ void DecLib::xActivateParameterSets( const InputNALUnit nalu )
     xParsePrefixSEImessages();
 
     // Check if any new SEI has arrived
-     if(!m_SEIs.empty())
-     {
-       // Currently only decoding Unit SEI message occurring between VCL NALUs copied
-       SEIMessages& picSEI = m_pcPic->SEIs;
-       SEIMessages decodingUnitInfos = extractSeisByType( picSEI, SEI::DECODING_UNIT_INFO);
-       picSEI.insert(picSEI.end(), decodingUnitInfos.begin(), decodingUnitInfos.end());
-       deleteSEIs(m_SEIs);
-     }
-     if (m_seiInclusionFlag)
-     {
-       checkParameterSetsInclusionSEIconstraints(nalu);
-     }
+    if (!m_SEIs.empty())
+    {
+      // Currently only decoding Unit SEI message occurring between VCL NALUs copied
+      SEIMessages &picSEI            = m_pcPic->SEIs;
+      SEIMessages  decodingUnitInfos = extractSeisByType(picSEI, SEI::DECODING_UNIT_INFO);
+      picSEI.insert(picSEI.end(), decodingUnitInfos.begin(), decodingUnitInfos.end());
+      deleteSEIs(m_SEIs);
+    }
+    if (m_seiInclusionFlag)
+    {
+      checkParameterSetsInclusionSEIconstraints(nalu);
+    }
   }
   xCheckParameterSetConstraints(layerId);
 }
+
 void DecLib::xCheckParameterSetConstraints(const int layerId)
 {
   // Conformance checks
@@ -2374,8 +2406,12 @@ void DecLib::xCheckParameterSetConstraints(const int layerId)
     CHECK( !sps->getPtlDpbHrdParamsPresentFlag(), "When sps_video_parameter_set_id is greater than 0 and there is an OLS that contains only one layer with nuh_layer_id equal to the nuh_layer_id of the SPS, the value of sps_ptl_dpb_hrd_params_present_flag shall be equal to 1" );
   }
 
+  const ProfileTierLevel &ptl = vps && vps->getNumLayersInOls(vps->m_targetOlsIdx) > 1
+      ? vps->getProfileTierLevel(vps->getOlsPtlIdx(vps->m_targetOlsIdx))
+      : *sps->getProfileTierLevel();
+
   ProfileLevelTierFeatures ptlFeatures;
-  ptlFeatures.extractPTLInformation(*sps);
+  ptlFeatures.extractPTLInformation(ptl);
   const ProfileFeatures *profileFeatures = ptlFeatures.getProfileFeatures();
   if (profileFeatures != nullptr)
   {
@@ -2729,7 +2765,11 @@ bool DecLib::xDecodeSlice(InputNALUnit &nalu, int &iSkipFrame, int iPOCLastDispl
   }
   CHECK((sps->getVPSId() > 0) && (vps == 0), "Invalid VPS");
 
-  if ((sps->getProfileTierLevel()->getMultiLayerEnabledFlag() == 0) && (m_prevLayerID != MAX_INT))
+  const ProfileTierLevel &profileTierLevel = sps->getPtlDpbHrdParamsPresentFlag()
+    ? *sps->getProfileTierLevel()
+    : vps->getProfileTierLevel(vps->getOlsPtlIdx(vps->m_targetOlsIdx));
+
+  if ((profileTierLevel.getMultiLayerEnabledFlag() == 0) && (m_prevLayerID != MAX_INT))
   {
     CHECK(m_prevLayerID != nalu.m_nuhLayerId, "All slices in OlsInScope shall have the same value of nuh_layer_id when ptl_multilayer_enabled_flag is equal to 0" );
   }
@@ -2809,16 +2849,6 @@ bool DecLib::xDecodeSlice(InputNALUnit &nalu, int &iSkipFrame, int iPOCLastDispl
       m_picHeader.setNoOutputBeforeRecoveryFlag( false );
     }
 
-    //the inference for NoOutputOfPriorPicsFlag
-    if( !m_firstSliceInBitstream && m_picHeader.getNoOutputBeforeRecoveryFlag() )
-    {
-      m_apcSlicePilot->setNoOutputOfPriorPicsFlag(true);
-    }
-    else
-    {
-      m_apcSlicePilot->setNoOutputOfPriorPicsFlag(false);
-    }
-
     if (m_apcSlicePilot->getNalUnitType() == NAL_UNIT_CODED_SLICE_CRA || m_apcSlicePilot->getNalUnitType() == NAL_UNIT_CODED_SLICE_GDR)
     {
       m_lastNoOutputBeforeRecoveryFlag[nalu.m_nuhLayerId] = m_picHeader.getNoOutputBeforeRecoveryFlag();
@@ -2867,8 +2897,8 @@ bool DecLib::xDecodeSlice(InputNALUnit &nalu, int &iSkipFrame, int iPOCLastDispl
       {
         if( vps->getLayerIdInOls(vps->m_targetOlsIdx, i) == nalu.m_nuhLayerId )
         {
-            isCurLayerNotOutput = false;
-            break;
+          isCurLayerNotOutput = false;
+          break;
         }
       }
 
@@ -2908,6 +2938,7 @@ bool DecLib::xDecodeSlice(InputNALUnit &nalu, int &iSkipFrame, int iPOCLastDispl
     resetAccessUnitApsNals();
     resetAccessUnitPicInfo();
     resetPictureUnitNals();
+    resetPrefixSeiNalus();
     m_maxDecSubPicIdx = 0;
     m_maxDecSliceAddrInSubPic = -1;
     return false;
@@ -2978,7 +3009,7 @@ bool DecLib::xDecodeSlice(InputNALUnit &nalu, int &iSkipFrame, int iPOCLastDispl
     }
   }
 
-    m_prevPOC = m_apcSlicePilot->getPOC();
+  m_prevPOC = m_apcSlicePilot->getPOC();
 
   if (m_bFirstSliceInPicture)
   {
@@ -3100,150 +3131,151 @@ bool DecLib::xDecodeSlice(InputNALUnit &nalu, int &iSkipFrame, int iPOCLastDispl
   pcSlice->scaleRefPicList( scaledRefPic, m_pcPic->cs->picHeader, m_parameterSetManager.getAPSs(), m_picHeader.getLmcsAPS(), m_picHeader.getScalingListAPS(), true );
 #endif
 
-    if (!pcSlice->isIntra())
+  if (!pcSlice->isIntra())
+  {
+    bool lowDelay = true;
+    int  currPoc  = pcSlice->getPOC();
+    int  refIdx   = 0;
+
+    for (refIdx = 0; refIdx < pcSlice->getNumRefIdx(REF_PIC_LIST_0) && lowDelay; refIdx++)
     {
-      bool bLowDelay = true;
-      int  iCurrPOC  = pcSlice->getPOC();
-      int  refIdx    = 0;
-
-      for (refIdx = 0; refIdx < pcSlice->getNumRefIdx(REF_PIC_LIST_0) && bLowDelay; refIdx++)
+      if (pcSlice->getRefPic(REF_PIC_LIST_0, refIdx)->getPOC() > currPoc)
       {
-        if (pcSlice->getRefPic(REF_PIC_LIST_0, refIdx)->getPOC() > iCurrPOC)
+        lowDelay = false;
+      }
+    }
+    if (pcSlice->isInterB())
+    {
+      for (refIdx = 0; refIdx < pcSlice->getNumRefIdx(REF_PIC_LIST_1) && lowDelay; refIdx++)
+      {
+        if (pcSlice->getRefPic(REF_PIC_LIST_1, refIdx)->getPOC() > currPoc)
         {
-          bLowDelay = false;
+          lowDelay = false;
         }
       }
-      if (pcSlice->isInterB())
-      {
-        for (refIdx = 0; refIdx < pcSlice->getNumRefIdx(REF_PIC_LIST_1) && bLowDelay; refIdx++)
-        {
-          if (pcSlice->getRefPic(REF_PIC_LIST_1, refIdx)->getPOC() > iCurrPOC)
-          {
-            bLowDelay = false;
-          }
-        }
-      }
-
-      pcSlice->setCheckLDC(bLowDelay);
     }
 
-    if (pcSlice->getSPS()->getUseSMVD() && pcSlice->getCheckLDC() == false
-      && pcSlice->getPicHeader()->getMvdL1ZeroFlag() == false
-      )
+    pcSlice->setCheckLDC(lowDelay);
+  }
+
+  if (pcSlice->getSPS()->getUseSMVD() && pcSlice->getCheckLDC() == false
+      && pcSlice->getPicHeader()->getMvdL1ZeroFlag() == false)
+  {
+    int currPOC = pcSlice->getPOC();
+
+    int forwardPOC  = currPOC;
+    int backwardPOC = currPOC;
+    int ref         = 0;
+    int refIdx0     = -1;
+    int refIdx1     = -1;
+
+    // search nearest forward POC in List 0
+    for (ref = 0; ref < pcSlice->getNumRefIdx(REF_PIC_LIST_0); ref++)
     {
-      int currPOC = pcSlice->getPOC();
+      int        poc           = pcSlice->getRefPic(REF_PIC_LIST_0, ref)->getPOC();
+      const bool isRefLongTerm = pcSlice->getRefPic(REF_PIC_LIST_0, ref)->longTerm;
+      if (poc < currPOC && (poc > forwardPOC || refIdx0 == -1) && !isRefLongTerm)
+      {
+        forwardPOC = poc;
+        refIdx0    = ref;
+      }
+    }
 
-      int forwardPOC = currPOC;
-      int backwardPOC = currPOC;
-      int ref = 0;
-      int refIdx0 = -1;
-      int refIdx1 = -1;
+    // search nearest backward POC in List 1
+    for (ref = 0; ref < pcSlice->getNumRefIdx(REF_PIC_LIST_1); ref++)
+    {
+      int        poc           = pcSlice->getRefPic(REF_PIC_LIST_1, ref)->getPOC();
+      const bool isRefLongTerm = pcSlice->getRefPic(REF_PIC_LIST_1, ref)->longTerm;
+      if (poc > currPOC && (poc < backwardPOC || refIdx1 == -1) && !isRefLongTerm)
+      {
+        backwardPOC = poc;
+        refIdx1     = ref;
+      }
+    }
 
-      // search nearest forward POC in List 0
+    if (!(forwardPOC < currPOC && backwardPOC > currPOC))
+    {
+      forwardPOC  = currPOC;
+      backwardPOC = currPOC;
+      refIdx0     = -1;
+      refIdx1     = -1;
+
+      // search nearest backward POC in List 0
       for ( ref = 0; ref < pcSlice->getNumRefIdx( REF_PIC_LIST_0 ); ref++ )
       {
         int poc = pcSlice->getRefPic( REF_PIC_LIST_0, ref )->getPOC();
         const bool isRefLongTerm = pcSlice->getRefPic(REF_PIC_LIST_0, ref)->longTerm;
-        if ( poc < currPOC && (poc > forwardPOC || refIdx0 == -1) && !isRefLongTerm )
+        if (poc > currPOC && (poc < backwardPOC || refIdx0 == -1) && !isRefLongTerm)
         {
-          forwardPOC = poc;
+          backwardPOC = poc;
           refIdx0 = ref;
         }
       }
 
-      // search nearest backward POC in List 1
+      // search nearest forward POC in List 1
       for ( ref = 0; ref < pcSlice->getNumRefIdx( REF_PIC_LIST_1 ); ref++ )
       {
         int poc = pcSlice->getRefPic( REF_PIC_LIST_1, ref )->getPOC();
         const bool isRefLongTerm = pcSlice->getRefPic(REF_PIC_LIST_1, ref)->longTerm;
-        if ( poc > currPOC && (poc < backwardPOC || refIdx1 == -1) && !isRefLongTerm )
+        if (poc < currPOC && (poc > forwardPOC || refIdx1 == -1) && !isRefLongTerm)
         {
-          backwardPOC = poc;
+          forwardPOC = poc;
           refIdx1 = ref;
         }
       }
+    }
 
-      if ( !(forwardPOC < currPOC && backwardPOC > currPOC) )
-      {
-        forwardPOC = currPOC;
-        backwardPOC = currPOC;
-        refIdx0 = -1;
-        refIdx1 = -1;
-
-        // search nearest backward POC in List 0
-        for ( ref = 0; ref < pcSlice->getNumRefIdx( REF_PIC_LIST_0 ); ref++ )
-        {
-          int poc = pcSlice->getRefPic( REF_PIC_LIST_0, ref )->getPOC();
-          const bool isRefLongTerm = pcSlice->getRefPic(REF_PIC_LIST_0, ref)->longTerm;
-          if ( poc > currPOC && (poc < backwardPOC || refIdx0 == -1) && !isRefLongTerm )
-          {
-            backwardPOC = poc;
-            refIdx0 = ref;
-          }
-        }
-
-        // search nearest forward POC in List 1
-        for ( ref = 0; ref < pcSlice->getNumRefIdx( REF_PIC_LIST_1 ); ref++ )
-        {
-          int poc = pcSlice->getRefPic( REF_PIC_LIST_1, ref )->getPOC();
-          const bool isRefLongTerm = pcSlice->getRefPic(REF_PIC_LIST_1, ref)->longTerm;
-          if ( poc < currPOC && (poc > forwardPOC || refIdx1 == -1) && !isRefLongTerm )
-          {
-            forwardPOC = poc;
-            refIdx1 = ref;
-          }
-        }
-      }
-
-      if ( forwardPOC < currPOC && backwardPOC > currPOC )
-      {
-        pcSlice->setBiDirPred( true, refIdx0, refIdx1 );
-      }
-      else
-      {
-        pcSlice->setBiDirPred( false, -1, -1 );
-      }
+    if (forwardPOC < currPOC && backwardPOC > currPOC)
+    {
+      pcSlice->setBiDirPred(true, refIdx0, refIdx1);
     }
     else
     {
       pcSlice->setBiDirPred( false, -1, -1 );
     }
+  }
+  else
+  {
+    pcSlice->setBiDirPred(false, -1, -1);
+  }
 
-    //---------------
-    pcSlice->setRefPOCList();
+  //---------------
+  pcSlice->setRefPOCList();
 
-    NalUnitInfo naluInfo;
-    naluInfo.m_nalUnitType = nalu.m_nalUnitType;
-    naluInfo.m_nuhLayerId = nalu.m_nuhLayerId;
-    naluInfo.m_firstCTUinSlice = pcSlice->getFirstCtuRsAddrInSlice();
-    naluInfo.m_POC = pcSlice->getPOC();
-    xCheckMixedNalUnit(pcSlice, sps, nalu);
-    m_nalUnitInfo[naluInfo.m_nuhLayerId].push_back(naluInfo);
-    SEIMessages drapSEIs = getSeisByType(m_pcPic->SEIs, SEI::DEPENDENT_RAP_INDICATION );
-    if (!drapSEIs.empty())
+  NalUnitInfo naluInfo;
+  naluInfo.m_nalUnitType     = nalu.m_nalUnitType;
+  naluInfo.m_nuhLayerId      = nalu.m_nuhLayerId;
+  naluInfo.m_firstCTUinSlice = pcSlice->getFirstCtuRsAddrInSlice();
+  naluInfo.m_POC             = pcSlice->getPOC();
+  xCheckMixedNalUnit(pcSlice, sps, nalu);
+  m_nalUnitInfo[naluInfo.m_nuhLayerId].push_back(naluInfo);
+  SEIMessages drapSEIs = getSeisByType(m_pcPic->SEIs, SEI::DEPENDENT_RAP_INDICATION);
+  if (!drapSEIs.empty())
+  {
+    msg(NOTICE, "Dependent RAP indication SEI decoded\n");
+    pcSlice->setDRAP(true);
+    pcSlice->setLatestDRAPPOC(pcSlice->getPOC());
+  }
+  pcSlice->checkConformanceForDRAP(nalu.m_temporalId);
+  if (pcSlice->isIntra())
+  {
+    pcSlice->getPic()->setEdrapRapId(0);
+  }
+  SEIMessages edrapSEIs = getSeisByType(m_pcPic->SEIs, SEI::EXTENDED_DRAP_INDICATION);
+  if (!edrapSEIs.empty())
+  {
+    msg(NOTICE, "Extended DRAP indication SEI decoded\n");
+    SEIExtendedDrapIndication *seiEdrap = (SEIExtendedDrapIndication *) edrapSEIs.front();
+    pcSlice->setEdrapRapId(seiEdrap->m_edrapIndicationRapIdMinus1 + 1);
+    pcSlice->getPic()->setEdrapRapId(seiEdrap->m_edrapIndicationRapIdMinus1 + 1);
+    pcSlice->setEdrapNumRefRapPics(seiEdrap->m_edrapIndicationNumRefRapPicsMinus1 + 1);
+    for (int i = 0; i < pcSlice->getEdrapNumRefRapPics(); i++)
     {
-      msg( NOTICE, "Dependent RAP indication SEI decoded\n");
-      pcSlice->setDRAP(true);
-      pcSlice->setLatestDRAPPOC(pcSlice->getPOC());
+      pcSlice->addEdrapRefRapIds(seiEdrap->m_edrapIndicationRefRapId[i]);
     }
-    pcSlice->checkConformanceForDRAP(nalu.m_temporalId);
-    if (pcSlice->isIntra())
-      pcSlice->getPic()->setEdrapRapId(0);
-    SEIMessages edrapSEIs = getSeisByType(m_pcPic->SEIs, SEI::EXTENDED_DRAP_INDICATION );
-    if (!edrapSEIs.empty())
-    {
-      msg( NOTICE, "Extended DRAP indication SEI decoded\n");
-      SEIExtendedDrapIndication *seiEdrap = (SEIExtendedDrapIndication *)edrapSEIs.front();
-      pcSlice->setEdrapRapId(seiEdrap->m_edrapIndicationRapIdMinus1 + 1);
-      pcSlice->getPic()->setEdrapRapId(seiEdrap->m_edrapIndicationRapIdMinus1 + 1);
-      pcSlice->setEdrapNumRefRapPics(seiEdrap->m_edrapIndicationNumRefRapPicsMinus1 + 1);
-      for (int i = 0; i < pcSlice->getEdrapNumRefRapPics(); i++)
-      {
-        pcSlice->addEdrapRefRapIds(seiEdrap->m_edrapIndicationRefRapId[i]);
-      }
-      pcSlice->setLatestEDRAPPOC(pcSlice->getPOC());
-    }
-    pcSlice->checkConformanceForEDRAP(nalu.m_temporalId);
+    pcSlice->setLatestEDRAPPOC(pcSlice->getPOC());
+  }
+  pcSlice->checkConformanceForEDRAP(nalu.m_temporalId);
 
   Quant *quant = m_cTrQuant.getQuant();
 
@@ -3284,7 +3316,9 @@ bool DecLib::xDecodeSlice(InputNALUnit &nalu, int &iSkipFrame, int iPOCLastDispl
   if (pcSlice->getSPS()->getUseLmcs())
   {
     if (m_bFirstSliceInPicture)
+    {
       m_sliceLmcsApsId = -1;
+    }
     if (pcSlice->getLmcsEnabledFlag())
     {
       APS* lmcsAPS = pcSlice->getPicHeader()->getLmcsAPS();
@@ -3546,6 +3580,7 @@ void DecLib::xDecodeAPS(InputNALUnit& nalu)
   // thus, storing it must be last action.
   m_parameterSetManager.storeAPS(aps, nalu.getBitstream().getFifo());
 }
+
 bool DecLib::decode(InputNALUnit& nalu, int& iSkipFrame, int& iPOCLastDisplay, int iTargetOlsIdx)
 {
   bool ret;
@@ -3569,154 +3604,135 @@ bool DecLib::decode(InputNALUnit& nalu, int& iSkipFrame, int& iPOCLastDisplay, i
   }
   switch (nalu.m_nalUnitType)
   {
-    case NAL_UNIT_VPS:
-      xDecodeVPS( nalu );
-      if (getTOlsIdxExternalFlag())
-      {
-        m_vps->m_targetOlsIdx = iTargetOlsIdx;
-      }
-      else if (getTOlsIdxOpiFlag())
-      {
-        m_vps->m_targetOlsIdx = m_opi->getOpiOlsIdx();
-      }
-      else
-      {
-        m_vps->m_targetOlsIdx = m_vps->deriveTargetOLSIdx();
-      }
-      return false;
-    case NAL_UNIT_OPI:
-      xDecodeOPI( nalu );
-      return false;
-    case NAL_UNIT_DCI:
-      xDecodeDCI( nalu );
-      return false;
-    case NAL_UNIT_SPS:
-      xDecodeSPS( nalu );
-      return false;
-
-    case NAL_UNIT_PPS:
-      xDecodePPS( nalu );
-      return false;
-
-    case NAL_UNIT_PH:
-      xDecodePicHeader(nalu);
-      return !m_bFirstSliceInPicture;
-
-    case NAL_UNIT_PREFIX_APS:
-      xDecodeAPS(nalu);
-      return false;
-
-    case NAL_UNIT_SUFFIX_APS:
-      if( m_prevSliceSkipped )
-      {
-        xDecodeAPS(nalu);
-      }
-      else
-      {
-        m_suffixApsNalus.push_back(new InputNALUnit(nalu));
-      }
-      return false;
-
-    case NAL_UNIT_PREFIX_SEI:
-      // Buffer up prefix SEI messages until SPS of associated VCL is known.
-      m_prefixSEINALUs.push_back(new InputNALUnit(nalu));
-      m_pictureSeiNalus.push_back(new InputNALUnit(nalu));
-      return false;
-
-    case NAL_UNIT_SUFFIX_SEI:
-      if (m_pcPic)
-      {
-        if ( m_prevSliceSkipped )
-        {
-          msg( NOTICE, "Note: received suffix SEI but current picture is skipped.\n");
-          return false;
-        }
-        m_pictureSeiNalus.push_back(new InputNALUnit(nalu));
-        m_accessUnitSeiNalus.push_back(new InputNALUnit(nalu));
-        m_accessUnitSeiTids.push_back(nalu.m_temporalId);
-        const SPS *sps = m_parameterSetManager.getActiveSPS();
-        const VPS *vps = m_parameterSetManager.getVPS(sps->getVPSId());
-        m_seiReader.parseSEImessage( &(nalu.getBitstream()), m_pcPic->SEIs, nalu.m_nalUnitType, nalu.m_nuhLayerId, nalu.m_temporalId, vps, sps, m_HRD, m_pDecodedSEIOutputStream );
-#if JVET_S0257_DUMP_360SEI_MESSAGE
-        m_seiCfgDump.write360SeiDump(m_decoded360SeiDumpFileName, m_pcPic->SEIs, sps);
-#endif
-        m_accessUnitSeiPayLoadTypes.push_back(std::tuple<NalUnitType, int, SEI::PayloadType>(nalu.m_nalUnitType, nalu.m_nuhLayerId, m_pcPic->SEIs.back()->payloadType()));
-      }
-      else
-      {
-        msg( NOTICE, "Note: received suffix SEI but no picture currently active.\n");
-      }
-      return false;
-
-    case NAL_UNIT_CODED_SLICE_TRAIL:
-    case NAL_UNIT_CODED_SLICE_STSA:
-    case NAL_UNIT_CODED_SLICE_IDR_W_RADL:
-    case NAL_UNIT_CODED_SLICE_IDR_N_LP:
-    case NAL_UNIT_CODED_SLICE_CRA:
-    case NAL_UNIT_CODED_SLICE_GDR:
-    case NAL_UNIT_CODED_SLICE_RADL:
-    case NAL_UNIT_CODED_SLICE_RASL:
-      ret = xDecodeSlice(nalu, iSkipFrame, iPOCLastDisplay);
-      return ret;
-
-    case NAL_UNIT_EOS:
-      m_associatedIRAPType[nalu.m_nuhLayerId] = NAL_UNIT_INVALID;
-      m_pocCRA[nalu.m_nuhLayerId] = -MAX_INT;
-      m_prevGDRInSameLayerPOC[nalu.m_nuhLayerId] = -MAX_INT;
-      m_prevGDRInSameLayerRecoveryPOC[nalu.m_nuhLayerId] = -MAX_INT;
-      std::fill_n(m_prevGDRSubpicPOC[nalu.m_nuhLayerId], MAX_NUM_SUB_PICS, -MAX_INT);
-      std::fill_n(m_prevIRAPSubpicPOC[nalu.m_nuhLayerId], MAX_NUM_SUB_PICS, -MAX_INT);
-      memset(m_prevIRAPSubpicDecOrderNo[nalu.m_nuhLayerId], 0, sizeof(int)*MAX_NUM_SUB_PICS);
-      std::fill_n(m_prevIRAPSubpicType[nalu.m_nuhLayerId], MAX_NUM_SUB_PICS, NAL_UNIT_INVALID);
-      m_pocRandomAccess = MAX_INT;
-      m_prevLayerID = MAX_INT;
-      m_prevPOC = -MAX_INT;
-      m_prevSliceSkipped = false;
-      m_skippedPOC = 0;
-      m_accessUnitEos[nalu.m_nuhLayerId] = true;
-      m_prevEOS[nalu.m_nuhLayerId] = true;
-      return false;
-
-    case NAL_UNIT_ACCESS_UNIT_DELIMITER:
-      {
-        AUDReader audReader;
-        uint32_t picType;
-        audReader.parseAccessUnitDelimiter(&(nalu.getBitstream()), m_audIrapOrGdrAuFlag, picType);
-        return !m_bFirstSliceInPicture;
-      }
-
-    case NAL_UNIT_EOB:
-      return false;
-
-    case NAL_UNIT_FD:
+  case NAL_UNIT_VPS:
+    xDecodeVPS(nalu);
+    if (getTOlsIdxExternalFlag())
     {
-      FDReader fdReader;
-      uint32_t fdSize;
-      fdReader.parseFillerData(&(nalu.getBitstream()), fdSize);
-      msg( NOTICE, "Note: found NAL_UNIT_FD with %u bytes payload.\n", fdSize);
-      return false;
+      m_vps->m_targetOlsIdx = iTargetOlsIdx;
     }
+    else if (getTOlsIdxOpiFlag())
+    {
+      m_vps->m_targetOlsIdx = m_opi->getOpiOlsIdx();
+    }
+    else
+    {
+      m_vps->m_targetOlsIdx = m_vps->deriveTargetOLSIdx();
+    }
+    return false;
+  case NAL_UNIT_OPI: xDecodeOPI(nalu); return false;
+  case NAL_UNIT_DCI: xDecodeDCI(nalu); return false;
+  case NAL_UNIT_SPS: xDecodeSPS(nalu); return false;
 
-    case NAL_UNIT_RESERVED_IRAP_VCL_11:
-      msg( NOTICE, "Note: found reserved VCL NAL unit.\n");
-      xParsePrefixSEIsForUnknownVCLNal();
-      return false;
-    case NAL_UNIT_RESERVED_VCL_4:
-    case NAL_UNIT_RESERVED_VCL_5:
-    case NAL_UNIT_RESERVED_VCL_6:
-    case NAL_UNIT_RESERVED_NVCL_26:
-    case NAL_UNIT_RESERVED_NVCL_27:
-      msg( NOTICE, "Note: found reserved NAL unit.\n");
-      return false;
-    case NAL_UNIT_UNSPECIFIED_28:
-    case NAL_UNIT_UNSPECIFIED_29:
-    case NAL_UNIT_UNSPECIFIED_30:
-    case NAL_UNIT_UNSPECIFIED_31:
-      msg( NOTICE, "Note: found unspecified NAL unit.\n");
-      return false;
-    default:
-      THROW( "Invalid NAL unit type" );
-      break;
+  case NAL_UNIT_PPS: xDecodePPS(nalu); return false;
+
+  case NAL_UNIT_PH: xDecodePicHeader(nalu); return !m_bFirstSliceInPicture;
+
+  case NAL_UNIT_PREFIX_APS: xDecodeAPS(nalu); return false;
+
+  case NAL_UNIT_SUFFIX_APS:
+    if (m_prevSliceSkipped)
+    {
+      xDecodeAPS(nalu);
+    }
+    else
+    {
+      m_suffixApsNalus.push_back(new InputNALUnit(nalu));
+    }
+    return false;
+
+  case NAL_UNIT_PREFIX_SEI:
+    // Buffer up prefix SEI messages until SPS of associated VCL is known.
+    m_prefixSEINALUs.push_back(new InputNALUnit(nalu));
+    m_pictureSeiNalus.push_back(new InputNALUnit(nalu));
+    return false;
+
+  case NAL_UNIT_SUFFIX_SEI:
+    if (m_pcPic)
+    {
+      if (m_prevSliceSkipped)
+      {
+        msg(NOTICE, "Note: received suffix SEI but current picture is skipped.\n");
+        return false;
+      }
+      m_pictureSeiNalus.push_back(new InputNALUnit(nalu));
+      m_accessUnitSeiNalus.push_back(new InputNALUnit(nalu));
+      m_accessUnitSeiTids.push_back(nalu.m_temporalId);
+      const SPS *sps = m_parameterSetManager.getActiveSPS();
+      const VPS *vps = m_parameterSetManager.getVPS(sps->getVPSId());
+      m_seiReader.parseSEImessage(&(nalu.getBitstream()), m_pcPic->SEIs, nalu.m_nalUnitType, nalu.m_nuhLayerId,
+                                  nalu.m_temporalId, vps, sps, m_HRD, m_pDecodedSEIOutputStream);
+#if JVET_S0257_DUMP_360SEI_MESSAGE
+      m_seiCfgDump.write360SeiDump(m_decoded360SeiDumpFileName, m_pcPic->SEIs, sps);
+#endif
+      m_accessUnitSeiPayLoadTypes.push_back(std::tuple<NalUnitType, int, SEI::PayloadType>(
+        nalu.m_nalUnitType, nalu.m_nuhLayerId, m_pcPic->SEIs.back()->payloadType()));
+    }
+    else
+    {
+      msg(NOTICE, "Note: received suffix SEI but no picture currently active.\n");
+    }
+    return false;
+
+  case NAL_UNIT_CODED_SLICE_TRAIL:
+  case NAL_UNIT_CODED_SLICE_STSA:
+  case NAL_UNIT_CODED_SLICE_IDR_W_RADL:
+  case NAL_UNIT_CODED_SLICE_IDR_N_LP:
+  case NAL_UNIT_CODED_SLICE_CRA:
+  case NAL_UNIT_CODED_SLICE_GDR:
+  case NAL_UNIT_CODED_SLICE_RADL:
+  case NAL_UNIT_CODED_SLICE_RASL: ret = xDecodeSlice(nalu, iSkipFrame, iPOCLastDisplay); return ret;
+
+  case NAL_UNIT_EOS:
+    m_associatedIRAPType[nalu.m_nuhLayerId]            = NAL_UNIT_INVALID;
+    m_pocCRA[nalu.m_nuhLayerId]                        = -MAX_INT;
+    m_prevGDRInSameLayerPOC[nalu.m_nuhLayerId]         = -MAX_INT;
+    m_prevGDRInSameLayerRecoveryPOC[nalu.m_nuhLayerId] = -MAX_INT;
+    std::fill_n(m_prevGDRSubpicPOC[nalu.m_nuhLayerId], MAX_NUM_SUB_PICS, -MAX_INT);
+    std::fill_n(m_prevIRAPSubpicPOC[nalu.m_nuhLayerId], MAX_NUM_SUB_PICS, -MAX_INT);
+    memset(m_prevIRAPSubpicDecOrderNo[nalu.m_nuhLayerId], 0, sizeof(int) * MAX_NUM_SUB_PICS);
+    std::fill_n(m_prevIRAPSubpicType[nalu.m_nuhLayerId], MAX_NUM_SUB_PICS, NAL_UNIT_INVALID);
+    m_pocRandomAccess                  = MAX_INT;
+    m_prevLayerID                      = MAX_INT;
+    m_prevPOC                          = -MAX_INT;
+    m_prevSliceSkipped                 = false;
+    m_skippedPOC                       = 0;
+    m_accessUnitEos[nalu.m_nuhLayerId] = true;
+    m_prevEOS[nalu.m_nuhLayerId]       = true;
+    return false;
+
+  case NAL_UNIT_ACCESS_UNIT_DELIMITER:
+  {
+    AUDReader audReader;
+    uint32_t  picType;
+    audReader.parseAccessUnitDelimiter(&(nalu.getBitstream()), m_audIrapOrGdrAuFlag, picType);
+    return !m_bFirstSliceInPicture;
+  }
+
+  case NAL_UNIT_EOB: return false;
+
+  case NAL_UNIT_FD:
+  {
+    FDReader fdReader;
+    uint32_t fdSize;
+    fdReader.parseFillerData(&(nalu.getBitstream()), fdSize);
+    msg(NOTICE, "Note: found NAL_UNIT_FD with %u bytes payload.\n", fdSize);
+    return false;
+  }
+
+  case NAL_UNIT_RESERVED_IRAP_VCL_11:
+    msg(NOTICE, "Note: found reserved VCL NAL unit.\n");
+    xParsePrefixSEIsForUnknownVCLNal();
+    return false;
+  case NAL_UNIT_RESERVED_VCL_4:
+  case NAL_UNIT_RESERVED_VCL_5:
+  case NAL_UNIT_RESERVED_VCL_6:
+  case NAL_UNIT_RESERVED_NVCL_26:
+  case NAL_UNIT_RESERVED_NVCL_27: msg(NOTICE, "Note: found reserved NAL unit.\n"); return false;
+  case NAL_UNIT_UNSPECIFIED_28:
+  case NAL_UNIT_UNSPECIFIED_29:
+  case NAL_UNIT_UNSPECIFIED_30:
+  case NAL_UNIT_UNSPECIFIED_31: msg(NOTICE, "Note: found unspecified NAL unit.\n"); return false;
+  default: THROW("Invalid NAL unit type"); break;
   }
 
   return false;
@@ -3857,7 +3873,6 @@ void DecLib::xCheckMixedNalUnit(Slice* pcSlice, SPS *sps, InputNALUnit &nalu)
       }
       CHECK( !hasDiffTypes, "VCL NAL units of the picture shall have two or more different nal_unit_type values");
     }
-
   }
   else // all slices shall have the same nal unit type
   {
@@ -3866,7 +3881,9 @@ void DecLib::xCheckMixedNalUnit(Slice* pcSlice, SPS *sps, InputNALUnit &nalu)
     {
       Slice *PreSlice = m_pcPic->slices[i];
       if (PreSlice->getNalUnitType() != pcSlice->getNalUnitType())
+      {
         sameNalUnitType = false;
+      }
     }
     CHECK(!sameNalUnitType, "pps_mixed_nalu_types_in_pic_flag is zero, but have different nal unit types");
   }
@@ -3907,8 +3924,8 @@ bool DecLib::isNewPicture(std::ifstream *bitstreamFile, class InputByteStream *b
     {
       // get next NAL unit type
       read(nalu);
-      switch( nalu.m_nalUnitType ) {
-
+      switch (nalu.m_nalUnitType)
+      {
       // NUT that indicate the start of a new picture
       case NAL_UNIT_ACCESS_UNIT_DELIMITER:
       case NAL_UNIT_OPI:
@@ -4016,8 +4033,8 @@ bool DecLib::isNewAccessUnit( bool newPicture, std::ifstream *bitstreamFile, cla
     {
       // get next NAL unit type
       read(nalu);
-      switch( nalu.m_nalUnitType ) {
-
+      switch (nalu.m_nalUnitType)
+      {
       // AUD always indicates the start of a new access unit
       case NAL_UNIT_ACCESS_UNIT_DELIMITER:
         ret = true;
