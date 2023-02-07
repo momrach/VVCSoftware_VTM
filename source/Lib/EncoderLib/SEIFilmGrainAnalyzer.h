@@ -107,7 +107,7 @@ private:
 
   double            m_lowThresholdRatio   = 0.1;               // low threshold rato
   int               m_highThresholdRatio  = 3;                 // high threshold rato
-  
+
   void gradient   ( PelStorage* buff1, PelStorage* buff2,
                     unsigned int width, unsigned int height,
                     unsigned int convWidthS, unsigned int convHeightS, unsigned int bitDepth, ComponentID compID );
@@ -174,7 +174,8 @@ private:
   Canny    m_edgeDetector;
   Morph    m_morphOperation;
   double   m_lowIntensityRatio            = 0.1;                    // supress everything below 0.1*maxIntensityOffset
-  static constexpr double m_tap_filtar[3] = { 1, 2, 1 };
+
+  static constexpr double m_tapFilter[3]  = { 1, 2, 1 };
   static constexpr double m_normTap       = 4.0;
 
   // fg model parameters

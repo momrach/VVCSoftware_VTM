@@ -331,8 +331,8 @@ void CodingUnit::initData()
   affineType        = 0;
   colorTransform = false;
   geoFlag           = false;
-  bdpcmMode         = 0;
-  bdpcmModeChroma   = 0;
+  bdpcmMode         = BdpcmMode::NONE;
+  bdpcmModeChroma   = BdpcmMode::NONE;
   qp                = 0;
   chromaQpAdj       = 0;
   rootCbf           = true;
@@ -889,8 +889,8 @@ int TransformUnit::getTbAreaAfterCoefZeroOut(ComponentID compID) const
     tbZeroOutWidth = (blocks[compID].width == 32) ? 16 : tbZeroOutWidth;
     tbZeroOutHeight = (blocks[compID].height == 32) ? 16 : tbZeroOutHeight;
   }
-  tbZeroOutWidth = std::min<int>(JVET_C0024_ZERO_OUT_TH, tbZeroOutWidth);
-  tbZeroOutHeight = std::min<int>(JVET_C0024_ZERO_OUT_TH, tbZeroOutHeight);
+  tbZeroOutWidth  = getNonzeroTuSize(tbZeroOutWidth);
+  tbZeroOutHeight = getNonzeroTuSize(tbZeroOutHeight);
   tbArea = tbZeroOutWidth * tbZeroOutHeight;
   return tbArea;
 }

@@ -201,12 +201,7 @@ void InterSearch::init(EncCfg *pcEncCfg, TrQuant *pcTrQuant, int searchRange, in
                        CABACWriter *CABACEstimator, CtxCache *ctxCache, EncReshape *pcReshape)
 {
   CHECK(m_isInitialized, "Already initialized");
-  m_numBVs = 0;
-  for (int i = 0; i < IBC_NUM_CANDIDATES; i++)
-  {
-    m_defaultCachedBvs.m_bvCands[i].setZero();
-  }
-  m_defaultCachedBvs.currCnt = 0;
+  m_defaultCachedBvs.clear();
   m_pcEncCfg                     = pcEncCfg;
   m_pcTrQuant                    = pcTrQuant;
   m_searchRange                  = searchRange;
@@ -852,7 +847,7 @@ Distortion InterSearch::xGetInterPredictionError( PredictionUnit& pu, PelUnitBuf
 
 /// add ibc search functions here
 
-void InterSearch::xIBCSearchMVCandUpdate(Distortion  sad, int x, int y, Distortion* sadBestCand, Mv* cMVCand)
+void InterSearch::xIBCSearchMVCandUpdate(Distortion  sad, int x, int y, Distortion* sadBestCand, static_vector<Mv, CHROMA_REFINEMENT_CANDIDATES>& cMVCand)
 {
   int j = CHROMA_REFINEMENT_CANDIDATES - 1;
 
@@ -883,7 +878,7 @@ int InterSearch::xIBCSearchMVChromaRefine(PredictionUnit& pu,
   int         cuPelX,
   int         cuPelY,
   Distortion* sadBestCand,
-  Mv*     cMVCand
+  static_vector<Mv, CHROMA_REFINEMENT_CANDIDATES>& cMVCand
 
 )
 {
@@ -996,32 +991,23 @@ int InterSearch::xIBCSearchMVChromaRefine(PredictionUnit& pu,
   return bestCandIdx;
 }
 
-static unsigned int xMergeCandLists(Mv *dst, unsigned int dn, unsigned int dstTotalLength, Mv *src, unsigned int sn)
+template <size_t MAX_DST_NUM, size_t MAX_SRC_NUM>
+static void xMergeCandLists(static_vector<Mv, MAX_DST_NUM>& dst, const static_vector<Mv, MAX_SRC_NUM>& src)
 {
-  for (unsigned int cand = 0; cand < sn && dn < dstTotalLength; cand++)
+  if (dst.size() < MAX_DST_NUM)
   {
-    if (src[cand] == Mv())
+    for (const auto& candSrc : src)
     {
-      continue;
-    }
-    bool found = false;
-    for (int j = 0; j<dn; j++)
-    {
-      if (src[cand] == dst[j])
+      if (candSrc != Mv() && std::find(dst.begin(), dst.end(), candSrc) == dst.end())
       {
-        found = true;
-        break;
+        dst.push_back(candSrc);
+        if (dst.size() >= MAX_DST_NUM)
+        {
+          return;
+        }
       }
     }
-
-    if (!found)
-    {
-      dst[dn] = src[cand];
-      dn++;
-    }
   }
-
-  return dn;
 }
 
 void InterSearch::xIntraPatternSearch(PredictionUnit& pu, IntTZSearchStruct&  cStruct, Mv& rcMv, Distortion&  ruiCost, Mv*  pcMvSrchRngLT, Mv*  pcMvSrchRngRB, Mv* pcMvPred)
@@ -1050,7 +1036,7 @@ void InterSearch::xIntraPatternSearch(PredictionUnit& pu, IntTZSearchStruct&  cS
   int         bestCandIdx = 0;
 
   Distortion  sadBestCand[CHROMA_REFINEMENT_CANDIDATES];
-  Mv      cMVCand[CHROMA_REFINEMENT_CANDIDATES];
+  static_vector<Mv, CHROMA_REFINEMENT_CANDIDATES> cMVCand;
 
 #if GDR_ENABLED
   CodingStructure &cs = *pu.cs;
@@ -1060,7 +1046,7 @@ void InterSearch::xIntraPatternSearch(PredictionUnit& pu, IntTZSearchStruct&  cS
   for (int cand = 0; cand < CHROMA_REFINEMENT_CANDIDATES; cand++)
   {
     sadBestCand[cand] = std::numeric_limits<Distortion>::max();
-    cMVCand[cand].set(0, 0);
+    cMVCand.push_back(Mv());
   }
 
   m_cDistParam.useMR = false;
@@ -1076,18 +1062,17 @@ void InterSearch::xIntraPatternSearch(PredictionUnit& pu, IntTZSearchStruct&  cS
     Distortion tempSadBest = 0;
 
     int srLeft = srchRngHorLeft, srRight = srchRngHorRight, srTop = srchRngVerTop, srBottom = srchRngVerBottom;
-    m_numBVs = 0;
-    m_numBVs = xMergeCandLists(m_acBVs, m_numBVs, (2 * IBC_NUM_CANDIDATES), m_defaultCachedBvs.m_bvCands, m_defaultCachedBvs.currCnt);
+    m_acBVs.clear();
+    xMergeCandLists(m_acBVs, m_defaultCachedBvs);
 
-    Mv cMvPredEncOnly[IBC_NUM_CANDIDATES];
-    int nbPreds = 0;
-    PU::getIbcMVPsEncOnly(pu, cMvPredEncOnly, nbPreds);
-    m_numBVs = xMergeCandLists(m_acBVs, m_numBVs, (2 * IBC_NUM_CANDIDATES), cMvPredEncOnly, nbPreds);
+    static_vector<Mv, IBC_NUM_CANDIDATES> mvPredEncOnly;
+    PU::getIbcMVPsEncOnly(pu, mvPredEncOnly);
+    xMergeCandLists(m_acBVs, mvPredEncOnly);
 
-    for (unsigned int cand = 0; cand < m_numBVs; cand++)
+    for (const auto& cand : m_acBVs)
     {
-      int xPred = m_acBVs[cand].getHor();
-      int yPred = m_acBVs[cand].getVer();
+      int xPred = cand.getHor();
+      int yPred = cand.getVer();
 
       if (!(xPred == 0 && yPred == 0)
         && !((yPred < srTop) || (yPred > srBottom))
@@ -1391,12 +1376,12 @@ void InterSearch::xIntraPatternSearch(PredictionUnit& pu, IntTZSearchStruct&  cS
   ruiCost = sadBest;
 
 end:
-  m_numBVs = 0;
-  m_numBVs = xMergeCandLists(m_acBVs, m_numBVs, (2 * IBC_NUM_CANDIDATES), m_defaultCachedBvs.m_bvCands, m_defaultCachedBvs.currCnt);
+  m_acBVs.clear();
+  xMergeCandLists(m_acBVs, m_defaultCachedBvs);
 
-  m_defaultCachedBvs.currCnt = 0;
-  m_defaultCachedBvs.currCnt = xMergeCandLists(m_defaultCachedBvs.m_bvCands, m_defaultCachedBvs.currCnt, IBC_NUM_CANDIDATES, cMVCand, CHROMA_REFINEMENT_CANDIDATES);
-  m_defaultCachedBvs.currCnt = xMergeCandLists(m_defaultCachedBvs.m_bvCands, m_defaultCachedBvs.currCnt, IBC_NUM_CANDIDATES, m_acBVs, m_numBVs);
+  m_defaultCachedBvs.clear();
+  xMergeCandLists(m_defaultCachedBvs, cMVCand);
+  xMergeCandLists(m_defaultCachedBvs, m_acBVs);
 
   for (unsigned int cand = 0; cand < CHROMA_REFINEMENT_CANDIDATES; cand++)
   {
@@ -1517,14 +1502,13 @@ void InterSearch::xIBCEstimation(PredictionUnit& pu, PelUnitBuf& origBuf,
 
     if (buffered)
     {
-      Mv cMvPredEncOnly[IBC_NUM_CANDIDATES];
-      int nbPreds = 0;
-      PU::getIbcMVPsEncOnly(pu, cMvPredEncOnly, nbPreds);
+      static_vector<Mv, IBC_NUM_CANDIDATES> mvPredEncOnly;
+      PU::getIbcMVPsEncOnly(pu, mvPredEncOnly);
 
-      for (unsigned int cand = 0; cand < nbPreds; cand++)
+      for (const auto& cand : mvPredEncOnly)
       {
-        int xPred = cMvPredEncOnly[cand].getHor();
-        int yPred = cMvPredEncOnly[cand].getVer();
+        int xPred = cand.getHor();
+        int yPred = cand.getVer();
 
 #if GDR_ENABLED
         bool validCand = true;
@@ -2720,7 +2704,6 @@ void InterSearch::predInterSearch(CodingUnit& cu, Partitioner& partitioner)
   bool         uiAffineCostOk;
   bool         uiAffine6CostOk;
   bool         uiCostOk[2];
-  bool         uiCostBiOk;
   bool         costValidList1Ok;
 
   bool         bCleanCandExist;
@@ -2764,7 +2747,7 @@ void InterSearch::predInterSearch(CodingUnit& cu, Partitioner& partitioner)
     checkAffine = !( bestCU->firstPU->mergeFlag || !bestCU->affine );
   }
   constexpr int affineMeTSize = 256;
-  if (checkAffine && m_pcEncCfg->getAdaptBypassAffineMe() && pu.lumaSize().area() > affineMeTSize) 
+  if (checkAffine && m_pcEncCfg->getAdaptBypassAffineMe() && pu.lumaSize().area() > affineMeTSize)
   {
     constexpr int affineMeTNeighbor = 4;
     int neighborAvai = 0, neighborAffine = 0;
@@ -2807,7 +2790,6 @@ void InterSearch::predInterSearch(CodingUnit& cu, Partitioner& partitioner)
     uiAffineCostOk = init_value;
     uiAffine6CostOk = init_value;
     memset(uiCostOk, init_value, sizeof(uiCostOk));
-    uiCostBiOk = init_value;
     uiCostTempOk = init_value;
     costValidList1Ok = init_value;
 
@@ -2863,8 +2845,11 @@ void InterSearch::predInterSearch(CodingUnit& cu, Partitioner& partitioner)
     Distortion   uiHevcCost = std::numeric_limits<Distortion>::max();
     Distortion   uiAffineCost = std::numeric_limits<Distortion>::max();
     Distortion   uiCost[2] = { std::numeric_limits<Distortion>::max(), std::numeric_limits<Distortion>::max() };
-    Distortion   uiCostBi  =   std::numeric_limits<Distortion>::max();
+    Distortion   costBi       = MAX_DISTORTION;
     Distortion   costTemp;
+#if GDR_ENABLED
+    bool costBiOk = false;
+#endif
 
 #if GDR_ENABLED
     memset(uiCostTempL0Ok, init_value, sizeof(uiCostTempL0Ok));
@@ -3285,7 +3270,10 @@ void InterSearch::predInterSearch(CodingUnit& cu, Partitioner& partitioner)
             // If sub-pel filter samples are not inside of allowed area
             if( restrictedMv != pu.mv[REF_PIC_LIST_1] )
             {
-              uiCostBi = std::numeric_limits<Distortion>::max();
+              costBi = MAX_DISTORTION;
+#if GDR_ENABLED
+              costBiOk = false;
+#endif
               doBiPred = false;
             }
           }
@@ -3496,12 +3484,12 @@ void InterSearch::predInterSearch(CodingUnit& cu, Partitioner& partitioner)
                             aaiMvpIdxBi[refList][refIdxTemp], amvp[eRefPicList], bitsTemp, costTemp, pu.cu->imv);
 #endif
 #if GDR_ENABLED
-              allOk = (costTemp < uiCostBi);
+              allOk = (costTemp < costBi);
               if (isEncodeGdrClean)
               {
                 if (uiCostTempOk)
                 {
-                  allOk = (uiCostBiOk) ? (costTemp < uiCostBi) : true;
+                  allOk = costBiOk ? costTemp < costBi : true;
                 }
                 else
                 {
@@ -3512,7 +3500,7 @@ void InterSearch::predInterSearch(CodingUnit& cu, Partitioner& partitioner)
 #if GDR_ENABLED
               if (allOk)
 #else
-              if (costTemp < uiCostBi)
+              if (costTemp < costBi)
 #endif
               {
                 changed = true;
@@ -3528,12 +3516,9 @@ void InterSearch::predInterSearch(CodingUnit& cu, Partitioner& partitioner)
 #endif
                 iRefIdxBi[refList] = refIdxTemp;
 
-                uiCostBi = costTemp;
+                costBi = costTemp;
 #if GDR_ENABLED
-                if (isEncodeGdrClean)
-                {
-                  uiCostBiOk = uiCostTempOk;
-                }
+                costBiOk = uiCostTempOk;
 #endif
                 motBits[refList] = bitsTemp - mbBits[2] - motBits[1 - refList];
                 motBits[refList] -= ((cs.slice->getSPS()->getUseBcw() == true) ? getWeightIdxBits(bcwIdx) : 0);
@@ -3560,13 +3545,15 @@ void InterSearch::predInterSearch(CodingUnit& cu, Partitioner& partitioner)
             if (!changed)
             {
 #if GDR_ENABLED
-              allOk = ((uiCostBi <= uiCost[0] && uiCostBi <= uiCost[1]) || enforceBcwPred);
+              allOk = ((costBi <= uiCost[0] && costBi <= uiCost[1]) || enforceBcwPred);
 
               if (isEncodeGdrClean)
               {
-                if (uiCostBiOk)
+                if (costBiOk)
                 {
-                  allOk = (uiCostOk[0] && uiCostOk[1]) ? ((uiCostBi <= uiCost[0] && uiCostBi <= uiCost[1]) || enforceBcwPred) : true;
+                  allOk = (uiCostOk[0] && uiCostOk[1])
+                            ? ((costBi <= uiCost[0] && costBi <= uiCost[1]) || enforceBcwPred)
+                            : true;
                 }
                 else
                 {
@@ -3577,15 +3564,15 @@ void InterSearch::predInterSearch(CodingUnit& cu, Partitioner& partitioner)
 #if GDR_ENABLED
               if (allOk)
 #else
-              if ((uiCostBi <= uiCost[0] && uiCostBi <= uiCost[1]) || enforceBcwPred)
+              if ((costBi <= uiCost[0] && costBi <= uiCost[1]) || enforceBcwPred)
 #endif
               {
                 xCopyAMVPInfo(&aacAMVPInfo[0][iRefIdxBi[0]], &amvp[REF_PIC_LIST_0]);
 #if GDR_ENABLED
-                // note : uiCostBi is the new Best MVP cost,
+                // note : costBi is the new Best MVP cost,
                 //          solid info will be at amvp[eRefPicList].mvSolid[aaiMvpIdx[refList][refIdxTemp]];
                 xCheckBestMVP(pu, REF_PIC_LIST_0, cMvBi[0], cMvPredBi[0][iRefIdxBi[0]], aaiMvpIdxBi[0][iRefIdxBi[0]],
-                              amvp[REF_PIC_LIST_0], bits[2], uiCostBi, pu.cu->imv);
+                              amvp[REF_PIC_LIST_0], bits[2], costBi, pu.cu->imv);
 
                 if (isEncodeGdrClean)
                 {
@@ -3599,23 +3586,20 @@ void InterSearch::predInterSearch(CodingUnit& cu, Partitioner& partitioner)
                     cMvBiValid[0] = cMvBiSolid[0];
                   }
 
-                  uiCostBiOk = true;
-                  uiCostBiOk = uiCostBiOk && cMvPredBiSolid[0][iRefIdxBi[0]];
-                  uiCostBiOk = uiCostBiOk && cMvBiSolid[0];
-                  uiCostBiOk = uiCostBiOk && cMvBiValid[0];
+                  costBiOk = cMvPredBiSolid[0][iRefIdxBi[0]] && cMvBiSolid[0] && cMvBiValid[0];
                 }
 #else
                 xCheckBestMVP(REF_PIC_LIST_0, cMvBi[0], cMvPredBi[0][iRefIdxBi[0]], aaiMvpIdxBi[0][iRefIdxBi[0]],
-                              amvp[REF_PIC_LIST_0], bits[2], uiCostBi, pu.cu->imv);
+                              amvp[REF_PIC_LIST_0], bits[2], costBi, pu.cu->imv);
 #endif
                 if (!cs.picHeader->getMvdL1ZeroFlag())
                 {
                   xCopyAMVPInfo(&aacAMVPInfo[1][iRefIdxBi[1]], &amvp[REF_PIC_LIST_1]);
 #if GDR_ENABLED
-                  // note : uiCostBi is the new Best MVP cost,
+                  // note : costBi is the new Best MVP cost,
                   //          solid info will be at amvp[eRefPicList].mvSolid[aaiMvpIdx[refList][refIdxTemp]];
                   xCheckBestMVP(pu, REF_PIC_LIST_1, cMvBi[1], cMvPredBi[1][iRefIdxBi[1]], aaiMvpIdxBi[1][iRefIdxBi[1]],
-                                amvp[REF_PIC_LIST_1], bits[2], uiCostBi, pu.cu->imv);
+                                amvp[REF_PIC_LIST_1], bits[2], costBi, pu.cu->imv);
 
                   if (isEncodeGdrClean)
                   {
@@ -3629,14 +3613,11 @@ void InterSearch::predInterSearch(CodingUnit& cu, Partitioner& partitioner)
                       cMvBiValid[1] = cMvBiSolid[1];
                     }
 
-                    uiCostBiOk = true;
-                    uiCostBiOk = uiCostBiOk && cMvPredBiSolid[1][iRefIdxBi[1]];
-                    uiCostBiOk = uiCostBiOk && cMvBiSolid[1];
-                    uiCostBiOk = uiCostBiOk && cMvBiValid[1];
+                    costBiOk = cMvPredBiSolid[1][iRefIdxBi[1]] && cMvBiSolid[1] && cMvBiValid[1];
                   }
 #else
                   xCheckBestMVP(REF_PIC_LIST_1, cMvBi[1], cMvPredBi[1][iRefIdxBi[1]], aaiMvpIdxBi[1][iRefIdxBi[1]],
-                                amvp[REF_PIC_LIST_1], bits[2], uiCostBi, pu.cu->imv);
+                                amvp[REF_PIC_LIST_1], bits[2], costBi, pu.cu->imv);
 #endif
                 }
               }
@@ -3759,7 +3740,10 @@ void InterSearch::predInterSearch(CodingUnit& cu, Partitioner& partitioner)
           bits += m_auiMVPIdxCost[mvpIdxSym[tarRefList]][AMVP_MAX_NUM_CANDS];
           costStart += m_pcRdCost->getCost(bits);
 
-          std::vector<Mv> symmvdCands;
+          constexpr int MAX_NUM_SYM_MVD_CANDS = 5;
+
+          static_vector<Mv, MAX_NUM_SYM_MVD_CANDS> symmvdCands;
+
           auto smmvdCandsGen = [&](Mv mvCand, bool mvPrecAdj)
           {
             if (mvPrecAdj && pu.cu->imv)
@@ -3768,9 +3752,9 @@ void InterSearch::predInterSearch(CodingUnit& cu, Partitioner& partitioner)
             }
 
             bool toAddMvCand = true;
-            for (std::vector<Mv>::iterator pos = symmvdCands.begin(); pos != symmvdCands.end(); pos++)
+            for (const auto &pos: symmvdCands)
             {
-              if (*pos == mvCand)
+              if (pos == mvCand)
               {
                 toAddMvCand = false;
                 break;
@@ -3789,12 +3773,8 @@ void InterSearch::predInterSearch(CodingUnit& cu, Partitioner& partitioner)
           {
             smmvdCandsGen(cMvBi[curRefList], false);
           }
-          for (int i = 0; i < m_uniMvListSize; i++)
+          for (int i = 0; i < m_uniMvListSize && symmvdCands.size() < symmvdCands.capacity(); i++)
           {
-            if ( symmvdCands.size() >= 5 )
-            {
-              break;
-            }
             BlkUniMvInfo* curMvInfo = m_uniMvList + ((m_uniMvListIdx - 1 - i + m_uniMvListMaxSize) % (m_uniMvListMaxSize));
             smmvdCandsGen(curMvInfo->uniMvs[curRefList][refIdxCur], true);
           }
@@ -3935,12 +3915,12 @@ void InterSearch::predInterSearch(CodingUnit& cu, Partitioner& partitioner)
           }
           // save results
 #if GDR_ENABLED
-          bool allOk = (symCost < uiCostBi);
+          bool allOk = (symCost < costBi);
           if (isEncodeGdrClean)
           {
             if (symCostOk)
             {
-              allOk = (uiCostBiOk) ? (symCost < uiCostBi) : true;
+              allOk = costBiOk ? symCost < costBi : true;
             }
             else
             {
@@ -3952,13 +3932,13 @@ void InterSearch::predInterSearch(CodingUnit& cu, Partitioner& partitioner)
 #if GDR_ENABLED
           if (allOk)
 #else
-          if ( symCost < uiCostBi )
+          if (symCost < costBi)
 #endif
           {
-            uiCostBi = symCost;
+            costBi  = symCost;
             symMode = 1 + curRefList;
 #if GDR_ENABLED
-            uiCostBiOk = symCostOk;
+            costBiOk = symCostOk;
 #endif
 
             cMvBi[curRefList] = cCurMvField.mv;
@@ -4034,19 +4014,16 @@ void InterSearch::predInterSearch(CodingUnit& cu, Partitioner& partitioner)
         wp1 = cu.cs->slice->getWpScaling(REF_PIC_LIST_1, iRefIdxBi[1]);
         if (WPScalingParam::isWeighted(wp0) || WPScalingParam::isWeighted(wp1))
         {
-          uiCostBi       = MAX_UINT;
+          costBi = MAX_DISTORTION;
 #if GDR_ENABLED
-          if (isEncodeGdrClean)
-          {
-            uiCostBiOk = false;
-          }
+          costBiOk = false;
 #endif
           enforceBcwPred = false;
         }
       }
       if (enforceBcwPred)
       {
-        uiCost[0] = uiCost[1] = MAX_UINT;
+        uiCost[0] = uiCost[1] = MAX_DISTORTION;
 #if GDR_ENABLED
         uiCostOk[0] = uiCostOk[1] = false;
 #endif
@@ -4054,13 +4031,14 @@ void InterSearch::predInterSearch(CodingUnit& cu, Partitioner& partitioner)
 
       uiLastModeTemp = uiLastMode;
 #if GDR_ENABLED
-      allOk = ((uiCostBi <= uiCost[0] && uiCostBi <= uiCost[1]) || enforceBcwPred);
+      allOk = ((costBi <= uiCost[0] && costBi <= uiCost[1]) || enforceBcwPred);
 
       if (isEncodeGdrClean)
       {
-        if (uiCostBiOk)
+        if (costBiOk)
         {
-          allOk = (uiCostOk[0] && uiCostOk[1]) ? ((uiCostBi <= uiCost[0] && uiCostBi <= uiCost[1]) || enforceBcwPred) : true;
+          allOk =
+            (uiCostOk[0] && uiCostOk[1]) ? ((costBi <= uiCost[0] && costBi <= uiCost[1]) || enforceBcwPred) : true;
         }
         else
         {
@@ -4086,9 +4064,11 @@ void InterSearch::predInterSearch(CodingUnit& cu, Partitioner& partitioner)
 #if GDR_ENABLED
       if (allOk)
 #else
-      if ( uiCostBi <= uiCost[0] && uiCostBi <= uiCost[1])
+      if (costBi <= uiCost[0] && costBi <= uiCost[1])
 #endif
       {
+        CHECK(iRefIdxBi[0] < 0, "Invalid picture reference index");
+        CHECK(iRefIdxBi[1] < 0, "Invalid picture reference index");
         uiLastMode = 2;
         pu.mv    [REF_PIC_LIST_0] = cMvBi[0];
         pu.mv    [REF_PIC_LIST_1] = cMvBi[1];
@@ -4159,13 +4139,14 @@ void InterSearch::predInterSearch(CodingUnit& cu, Partitioner& partitioner)
         cu.bcwIdx = BCW_DEFAULT;   // Reset to default for the Non-NormalMC modes.
       }
 
-      uiHevcCost = (uiCostBi <= uiCost[0] && uiCostBi <= uiCost[1])
-                     ? uiCostBi
-                     : ((uiCost[0] <= uiCost[1]) ? uiCost[0] : uiCost[1]);
+      uiHevcCost =
+        (costBi <= uiCost[0] && costBi <= uiCost[1]) ? costBi : ((uiCost[0] <= uiCost[1]) ? uiCost[0] : uiCost[1]);
 #if GDR_ENABLED
       if (isEncodeGdrClean)
       {
-        uiHevcCostOk = (uiCostBi <= uiCost[0] && uiCostBi <= uiCost[1]) ? uiCostBiOk : ((uiCost[0] <= uiCost[1]) ? uiCostOk[0] : uiCostOk[1]);
+        uiHevcCostOk = (costBi <= uiCost[0] && costBi <= uiCost[1])
+                         ? costBiOk
+                         : (uiCost[0] <= uiCost[1] ? uiCostOk[0] : uiCostOk[1]);
       }
 #endif
     }
@@ -6449,7 +6430,7 @@ void InterSearch::xPredAffineInterSearch( PredictionUnit&       pu,
 
     // AffineAMVPInfo aacAffineAMVPInfo[2][33];
     ::memset(aacAffineAMVPInfo, 0, sizeof(aacAffineAMVPInfo));
-    ::memset(affiAMVPInfoTemp, 0, sizeof(affiAMVPInfoTemp));
+    std::fill_n(reinterpret_cast<char *>(affiAMVPInfoTemp), sizeof(affiAMVPInfoTemp), 0);
 
     for (int i = 0; i < 2; i++)
     {
@@ -6476,13 +6457,13 @@ void InterSearch::xPredAffineInterSearch( PredictionUnit&       pu,
 #endif
 
   Distortion    uiCost[2] = { std::numeric_limits<Distortion>::max(), std::numeric_limits<Distortion>::max() };
-  Distortion    uiCostBi  = std::numeric_limits<Distortion>::max();
+  Distortion    costBi    = MAX_DISTORTION;
   Distortion    costTemp;
   costTemp = std::numeric_limits<Distortion>::max();
 #if GDR_ENABLED
   bool uiCostOk[2] = { init_value, init_value };
-  bool uiCostBiOk = init_value;
   bool uiCostTempOk = init_value;
+  bool costBiOk     = false;
 #endif
 
   uint32_t          bits[3] = { 0 };
@@ -7375,7 +7356,10 @@ void InterSearch::xPredAffineInterSearch( PredictionUnit&       pu,
           // If sub-pel filter samples are not inside of allowed area
           if( restrictedMv != pcMvTemp[i] )
           {
-            uiCostBi = std::numeric_limits<Distortion>::max();
+            costBi = MAX_DISTORTION;
+#if GDR_ENABLED
+            costBiOk = false;
+#endif
             doBiPred = false;
           }
         }
@@ -7651,13 +7635,13 @@ void InterSearch::xPredAffineInterSearch( PredictionUnit&       pu,
 #endif
 
 #if GDR_ENABLED
-          allOk = (costTemp < uiCostBi);
+          allOk = (costTemp < costBi);
 
           if (isEncodeGdrClean)
           {
             if (uiCostTempOk)
             {
-              allOk = (uiCostBiOk) ? (costTemp < uiCostBi) : true;
+              allOk = costBiOk ? costTemp < costBi : true;
             }
             else
             {
@@ -7669,7 +7653,7 @@ void InterSearch::xPredAffineInterSearch( PredictionUnit&       pu,
 #if GDR_ENABLED
           if (allOk)
 #else
-          if (costTemp < uiCostBi)
+          if (costTemp < costBi)
 #endif
           {
             changed = true;
@@ -7683,12 +7667,9 @@ void InterSearch::xPredAffineInterSearch( PredictionUnit&       pu,
 #endif
             iRefIdxBi[refList] = refIdxTemp;
 
-            uiCostBi = costTemp;
+            costBi = costTemp;
 #if GDR_ENABLED
-            if (isEncodeGdrClean)
-            {
-              uiCostBiOk = uiCostTempOk;
-            }
+            costBiOk = uiCostTempOk;
 #endif
             motBits[refList] = bitsTemp - mbBits[2] - motBits[1 - refList];
             motBits[refList] -= ((pu.cu->slice->getSPS()->getUseBcw() == true) ? bcwIdxBits : 0);
@@ -7733,15 +7714,14 @@ void InterSearch::xPredAffineInterSearch( PredictionUnit&       pu,
         if (!changed)
         {
 #if GDR_ENABLED
-          allOk = ((uiCostBi <= uiCost[0] && uiCostBi <= uiCost[1]) || enforceBcwPred);
+          allOk = ((costBi <= uiCost[0] && costBi <= uiCost[1]) || enforceBcwPred);
 
           if (isEncodeGdrClean)
           {
-            if (uiCostBiOk)
+            if (costBiOk)
             {
-              allOk = (uiCostOk[0] && uiCostOk[1])
-                        ? ((uiCostBi <= uiCost[0] && uiCostBi <= uiCost[1]) || enforceBcwPred)
-                        : true;
+              allOk =
+                (uiCostOk[0] && uiCostOk[1]) ? ((costBi <= uiCost[0] && costBi <= uiCost[1]) || enforceBcwPred) : true;
             }
             else
             {
@@ -7753,12 +7733,12 @@ void InterSearch::xPredAffineInterSearch( PredictionUnit&       pu,
 #if GDR_ENABLED
           if (allOk)
 #else
-          if ((uiCostBi <= uiCost[0] && uiCostBi <= uiCost[1]) || enforceBcwPred)
+          if ((costBi <= uiCost[0] && costBi <= uiCost[1]) || enforceBcwPred)
 #endif
           {
             xCopyAffineAMVPInfo(aacAffineAMVPInfo[0][iRefIdxBi[0]], affiAMVPInfoTemp[REF_PIC_LIST_0]);
             xCheckBestAffineMVP(pu, affiAMVPInfoTemp[REF_PIC_LIST_0], REF_PIC_LIST_0, cMvBi[0],
-                                cMvPredBi[0][iRefIdxBi[0]], aaiMvpIdxBi[0][iRefIdxBi[0]], bits[2], uiCostBi);
+                                cMvPredBi[0][iRefIdxBi[0]], aaiMvpIdxBi[0][iRefIdxBi[0]], bits[2], costBi);
 #if GDR_ENABLED
             if (isEncodeGdrClean)
             {
@@ -7779,14 +7759,12 @@ void InterSearch::xPredAffineInterSearch( PredictionUnit&       pu,
                 cMvBiValid[REF_PIC_LIST_0][2] = cMvPredBiSolid[REF_PIC_LIST_0][iRefIdxBi[0]][2];
               }
 
-              uiCostBiOk = true;
-              uiCostBiOk = uiCostBiOk && cMvPredBiSolid[REF_PIC_LIST_0][iRefIdxBi[0]][0]
-                           && cMvPredBiSolid[REF_PIC_LIST_0][iRefIdxBi[0]][1];
-              uiCostBiOk = uiCostBiOk && ((mvNum > 2) ? cMvPredBiSolid[REF_PIC_LIST_0][iRefIdxBi[0]][2] : true);
-              uiCostBiOk =
-                uiCostBiOk && cMvBiSolid[0][0] && cMvBiSolid[0][1] && ((mvNum > 2) ? cMvBiSolid[0][2] : true);
-              uiCostBiOk =
-                uiCostBiOk && cMvBiValid[0][0] && cMvBiValid[0][1] && ((mvNum > 2) ? cMvBiValid[0][2] : true);
+              costBiOk = true;
+              costBiOk = costBiOk && cMvPredBiSolid[REF_PIC_LIST_0][iRefIdxBi[0]][0]
+                         && cMvPredBiSolid[REF_PIC_LIST_0][iRefIdxBi[0]][1];
+              costBiOk = costBiOk && ((mvNum > 2) ? cMvPredBiSolid[REF_PIC_LIST_0][iRefIdxBi[0]][2] : true);
+              costBiOk = costBiOk && cMvBiSolid[0][0] && cMvBiSolid[0][1] && ((mvNum > 2) ? cMvBiSolid[0][2] : true);
+              costBiOk = costBiOk && cMvBiValid[0][0] && cMvBiValid[0][1] && ((mvNum > 2) ? cMvBiValid[0][2] : true);
             }
 #endif
 
@@ -7794,7 +7772,7 @@ void InterSearch::xPredAffineInterSearch( PredictionUnit&       pu,
             {
               xCopyAffineAMVPInfo(aacAffineAMVPInfo[1][iRefIdxBi[1]], affiAMVPInfoTemp[REF_PIC_LIST_1]);
               xCheckBestAffineMVP(pu, affiAMVPInfoTemp[REF_PIC_LIST_1], REF_PIC_LIST_1, cMvBi[1],
-                                  cMvPredBi[1][iRefIdxBi[1]], aaiMvpIdxBi[1][iRefIdxBi[1]], bits[2], uiCostBi);
+                                  cMvPredBi[1][iRefIdxBi[1]], aaiMvpIdxBi[1][iRefIdxBi[1]], bits[2], costBi);
 #if GDR_ENABLED
               if (isEncodeGdrClean)
               {
@@ -7815,14 +7793,12 @@ void InterSearch::xPredAffineInterSearch( PredictionUnit&       pu,
                   cMvBiValid[REF_PIC_LIST_1][2] = cMvPredBiSolid[REF_PIC_LIST_1][iRefIdxBi[1]][2];
                 }
 
-                uiCostBiOk = true;
-                uiCostBiOk = uiCostBiOk && cMvPredBiSolid[REF_PIC_LIST_1][iRefIdxBi[1]][0]
-                             && cMvPredBiSolid[REF_PIC_LIST_1][iRefIdxBi[1]][1];
-                uiCostBiOk = uiCostBiOk && ((mvNum > 2) ? cMvPredBiSolid[REF_PIC_LIST_1][iRefIdxBi[1]][2] : true);
-                uiCostBiOk =
-                  uiCostBiOk && cMvBiSolid[1][0] && cMvBiSolid[1][1] && ((mvNum > 2) ? cMvBiSolid[1][2] : true);
-                uiCostBiOk =
-                  uiCostBiOk && cMvBiValid[1][0] && cMvBiValid[1][1] && ((mvNum > 2) ? cMvBiValid[1][2] : true);
+                costBiOk = true;
+                costBiOk = costBiOk && cMvPredBiSolid[REF_PIC_LIST_1][iRefIdxBi[1]][0]
+                           && cMvPredBiSolid[REF_PIC_LIST_1][iRefIdxBi[1]][1];
+                costBiOk = costBiOk && ((mvNum > 2) ? cMvPredBiSolid[REF_PIC_LIST_1][iRefIdxBi[1]][2] : true);
+                costBiOk = costBiOk && cMvBiSolid[1][0] && cMvBiSolid[1][1] && ((mvNum > 2) ? cMvBiSolid[1][2] : true);
+                costBiOk = costBiOk && cMvBiValid[1][0] && cMvBiValid[1][1] && ((mvNum > 2) ? cMvBiValid[1][2] : true);
               }
 #endif
             }
@@ -7874,16 +7850,16 @@ void InterSearch::xPredAffineInterSearch( PredictionUnit&       pu,
 
     if (WPScalingParam::isWeighted(wp0) || WPScalingParam::isWeighted(wp1))
     {
-      uiCostBi = MAX_UINT;
+      costBi         = MAX_DISTORTION;
       enforceBcwPred = false;
 #if GDR_ENABLED
-      uiCostBiOk = false;
+      costBiOk = false;
 #endif
     }
   }
   if( enforceBcwPred )
   {
-    uiCost[0] = uiCost[1] = MAX_UINT;
+    uiCost[0] = uiCost[1] = MAX_DISTORTION;
 #if GDR_ENABLED
     uiCostOk[0] = uiCostOk[1] = false;
 #endif
@@ -7891,13 +7867,13 @@ void InterSearch::xPredAffineInterSearch( PredictionUnit&       pu,
 
   // Affine ME result set
 #if GDR_ENABLED
-  bool BiOk = (uiCostBi <= uiCost[0] && uiCostBi <= uiCost[1]);
+  bool BiOk = (costBi <= uiCost[0] && costBi <= uiCost[1]);
 
   if (isEncodeGdrClean)
   {
-    if (uiCostBiOk)
+    if (costBiOk)
     {
-      BiOk = (uiCostOk[0] && uiCostOk[1]) ? (uiCostBi <= uiCost[0] && uiCostBi <= uiCost[1]) : true;
+      BiOk = (uiCostOk[0] && uiCostOk[1]) ? (costBi <= uiCost[0] && costBi <= uiCost[1]) : true;
     }
     else
     {
@@ -7922,11 +7898,11 @@ void InterSearch::xPredAffineInterSearch( PredictionUnit&       pu,
 #if GDR_ENABLED
   if (BiOk)
 #else
-  if ( uiCostBi <= uiCost[0] && uiCostBi <= uiCost[1] ) // Bi
+  if (costBi <= uiCost[0] && costBi <= uiCost[1])   // Bi
 #endif
   {
     lastMode = 2;
-    affineCost = uiCostBi;
+    affineCost  = costBi;
     pu.interDir = 3;
     PU::setAllAffineMv( pu, cMvBi[0][0], cMvBi[0][1], cMvBi[0][2], REF_PIC_LIST_0);
     PU::setAllAffineMv( pu, cMvBi[1][0], cMvBi[1][1], cMvBi[1][2], REF_PIC_LIST_1);
@@ -8545,15 +8521,15 @@ void InterSearch::xAffineMotionEstimation(PredictionUnit &pu, PelUnitBuf &origBu
     const int multiShift = 1 << normShiftTab[pu.cu->imv];
     const int mvShift = stepShiftTab[pu.cu->imv];
 
-    acDeltaMv[0] = Mv((int) (dDeltaMv[0] * multiShift + SIGN(dDeltaMv[0]) * 0.5) * (1 << mvShift),
-                      (int) (dDeltaMv[2] * multiShift + SIGN(dDeltaMv[2]) * 0.5) * (1 << mvShift));
-    acDeltaMv[1] = Mv((int) (dDeltaMv[1] * multiShift + SIGN(dDeltaMv[1]) * 0.5) * (1 << mvShift),
-                      (int) (dDeltaMv[3] * multiShift + SIGN(dDeltaMv[3]) * 0.5) * (1 << mvShift));
+    acDeltaMv[0] = Mv((int) (dDeltaMv[0] * multiShift + sgn2(dDeltaMv[0]) * 0.5) * (1 << mvShift),
+                      (int) (dDeltaMv[2] * multiShift + sgn2(dDeltaMv[2]) * 0.5) * (1 << mvShift));
+    acDeltaMv[1] = Mv((int) (dDeltaMv[1] * multiShift + sgn2(dDeltaMv[1]) * 0.5) * (1 << mvShift),
+                      (int) (dDeltaMv[3] * multiShift + sgn2(dDeltaMv[3]) * 0.5) * (1 << mvShift));
 
     if ( pu.cu->affineType == AFFINEMODEL_6PARAM )
     {
-      acDeltaMv[2] = Mv((int) (dDeltaMv[4] * multiShift + SIGN(dDeltaMv[4]) * 0.5) * (1 << mvShift),
-                        (int) (dDeltaMv[5] * multiShift + SIGN(dDeltaMv[5]) * 0.5) * (1 << mvShift));
+      acDeltaMv[2] = Mv((int) (dDeltaMv[4] * multiShift + sgn2(dDeltaMv[4]) * 0.5) * (1 << mvShift),
+                        (int) (dDeltaMv[5] * multiShift + sgn2(dDeltaMv[5]) * 0.5) * (1 << mvShift));
     }
     if ( !m_pcEncCfg->getUseAffineAmvrEncOpt() )
     {
@@ -9345,13 +9321,18 @@ void InterSearch::xEncodeInterResidualQT(CodingStructure &cs, Partitioner &parti
       {
         const bool chroma_cbf = TU::getCbfAtDepth(currTU, COMPONENT_Cb, currDepth);
         if (!(cu.sbtInfo && (currDepth == 0 || (currDepth == 1 && currTU.noResidual))))
-          m_CABACEstimator->cbf_comp(cs, chroma_cbf, currArea.blocks[COMPONENT_Cb], currDepth);
+        {
+          m_CABACEstimator->cbf_comp(chroma_cbf, currArea.blocks[COMPONENT_Cb], currDepth, false, false,
+                                     BdpcmMode::NONE);
+        }
       }
       {
         const bool chroma_cbf = TU::getCbfAtDepth(currTU, COMPONENT_Cr, currDepth);
         if (!(cu.sbtInfo && (currDepth == 0 || (currDepth == 1 && currTU.noResidual))))
-          m_CABACEstimator->cbf_comp(cs, chroma_cbf, currArea.blocks[COMPONENT_Cr], currDepth,
-                                     TU::getCbfAtDepth(currTU, COMPONENT_Cb, currDepth));
+        {
+          m_CABACEstimator->cbf_comp(chroma_cbf, currArea.blocks[COMPONENT_Cr], currDepth,
+                                     TU::getCbfAtDepth(currTU, COMPONENT_Cb, currDepth), false, BdpcmMode::NONE);
+        }
       }
     }
 
@@ -9359,7 +9340,8 @@ void InterSearch::xEncodeInterResidualQT(CodingStructure &cs, Partitioner &parti
       && !isChroma(partitioner.chType)
       )
     {
-      m_CABACEstimator->cbf_comp( cs, TU::getCbfAtDepth( currTU, COMPONENT_Y, currDepth ), currArea.Y(), currDepth );
+      m_CABACEstimator->cbf_comp(TU::getCbfAtDepth(currTU, COMPONENT_Y, currDepth), currArea.Y(), currDepth, false,
+                                 false, BdpcmMode::NONE);
     }
   }
 
@@ -9371,7 +9353,8 @@ void InterSearch::xEncodeInterResidualQT(CodingStructure &cs, Partitioner &parti
       {
         if( compID == COMPONENT_Cr )
         {
-          const int cbfMask = ( TU::getCbf( currTU, COMPONENT_Cb ) ? 2 : 0) + ( TU::getCbf( currTU, COMPONENT_Cr ) ? 1 : 0 );
+          const int cbfMask =
+            (TU::getCbf(currTU, COMPONENT_Cb) ? CBF_MASK_CB : 0) + (TU::getCbf(currTU, COMPONENT_Cr) ? CBF_MASK_CR : 0);
           m_CABACEstimator->joint_cb_cr( currTU, cbfMask );
         }
         if( TU::getCbf( currTU, compID ) )
@@ -9905,7 +9888,7 @@ void InterSearch::xEstimateInterResidualQT(CodingStructure &cs, Partitioner &par
           if (!tu.noResidual)
           {
             const bool prevCbf = ( compID == COMPONENT_Cr ? tu.cbf[COMPONENT_Cb] : false );
-            m_CABACEstimator->cbf_comp( *csFull, false, compArea, currDepth, prevCbf );
+            m_CABACEstimator->cbf_comp(false, compArea, currDepth, prevCbf, false, BdpcmMode::NONE);
           }
 
           nonCoeffFracBits = m_CABACEstimator->getEstFracBits();
@@ -9945,10 +9928,10 @@ void InterSearch::xEstimateInterResidualQT(CodingStructure &cs, Partitioner &par
           }
 
           const bool prevCbf = (compID == COMPONENT_Cr ? tu.cbf[COMPONENT_Cb] : false);
-          m_CABACEstimator->cbf_comp(*csFull, true, compArea, currDepth, prevCbf);
+          m_CABACEstimator->cbf_comp(true, compArea, currDepth, prevCbf, false, BdpcmMode::NONE);
           if (compID == COMPONENT_Cr)
           {
-            const int cbfMask = (tu.cbf[COMPONENT_Cb] ? 2 : 0) + 1;
+            const int cbfMask = (tu.cbf[COMPONENT_Cb] ? CBF_MASK_CB : 0) + CBF_MASK_CR;
             m_CABACEstimator->joint_cb_cr(tu, cbfMask);
           }
 
@@ -10103,8 +10086,9 @@ void InterSearch::xEstimateInterResidualQT(CodingStructure &cs, Partitioner &par
 
       for (int cbfMask: jointCbfMasksToTest)
       {
-        ComponentID codeCompId = (cbfMask >> 1 ? COMPONENT_Cb : COMPONENT_Cr);
-        ComponentID otherCompId = (codeCompId == COMPONENT_Cr ? COMPONENT_Cb : COMPONENT_Cr);
+        ComponentID codeCompId  = (cbfMask & CBF_MASK_CB) != 0 ? COMPONENT_Cb : COMPONENT_Cr;
+        ComponentID otherCompId = codeCompId == COMPONENT_Cr ? COMPONENT_Cb : COMPONENT_Cr;
+
         bool        tsAllowed = TU::isTSAllowed(tu, codeCompId) && (m_pcEncCfg->getUseChromaTS());
         uint8_t     numTransformCands = 1 + (tsAllowed ? 1 : 0); // DCT + TS = 2 tests
         bool        cbfDCT2 = true;
@@ -10177,7 +10161,7 @@ void InterSearch::xEstimateInterResidualQT(CodingStructure &cs, Partitioner &par
             m_pcTrQuant->setLambda(m_pcTrQuant->getLambda() / (cRescale * cRescale));
           }
 
-          Distortion currCompDistY = MAX_UINT64;
+          Distortion currCompDistY = MAX_DISTORTION;
           QpParam    qpCbCr(tu, codeCompId);
 
           tu.getCoeffs(otherCompId).fill(0);   // do we need that?
@@ -10202,19 +10186,19 @@ void InterSearch::xEstimateInterResidualQT(CodingStructure &cs, Partitioner &par
           if (compAbsSum > 0)
           {
             m_pcTrQuant->invTransformNxN(tu, codeCompId, codeResi, qpCbCr);
-            codedCbfMask += (codeCompId == COMPONENT_Cb ? 2 : 1);
+            codedCbfMask += codeCompId == COMPONENT_Cb ? CBF_MASK_CB : CBF_MASK_CR;
           }
           else
           {
             codeResi.fill(0);
           }
 
-          if (tu.jointCbCr == 3 && codedCbfMask == 2)
+          if (tu.jointCbCr == 3 && codedCbfMask == CBF_MASK_CB)
           {
-            codedCbfMask = 3;
+            codedCbfMask = CBF_MASK_CBCR;
             TU::setCbfAtDepth(tu, COMPONENT_Cr, tu.depth, true);
           }
-          if (codedCbfMask && tu.jointCbCr != codedCbfMask)
+          if (codedCbfMask != 0 && tu.jointCbCr != codedCbfMask)
           {
             codedCbfMask = 0;
           }
@@ -10226,14 +10210,17 @@ void InterSearch::xEstimateInterResidualQT(CodingStructure &cs, Partitioner &par
           }
           if (currAbsSum > 0)
           {
-            m_CABACEstimator->cbf_comp(cs, codedCbfMask >> 1, cbArea, currDepth, false);
-            m_CABACEstimator->cbf_comp(cs, codedCbfMask & 1, crArea, currDepth, codedCbfMask >> 1);
+            const bool cbfCb = (codedCbfMask & CBF_MASK_CB) != 0;
+            const bool cbfCr = (codedCbfMask & CBF_MASK_CR) != 0;
+
+            m_CABACEstimator->cbf_comp(cbfCb, cbArea, currDepth, false, false, BdpcmMode::NONE);
+            m_CABACEstimator->cbf_comp(cbfCr, crArea, currDepth, cbfCb, false, BdpcmMode::NONE);
             m_CABACEstimator->joint_cb_cr(tu, codedCbfMask);
-            if (codedCbfMask >> 1)
+            if (cbfCb)
             {
               m_CABACEstimator->residual_coding(tu, COMPONENT_Cb);
             }
-            if (codedCbfMask & 1)
+            if (cbfCr)
             {
               m_CABACEstimator->residual_coding(tu, COMPONENT_Cr);
             }
@@ -10337,8 +10324,8 @@ void InterSearch::xEstimateInterResidualQT(CodingStructure &cs, Partitioner &par
         if (tu.blocks[compID].valid())
         {
           const bool prevCbf = (compID == COMPONENT_Cr ? TU::getCbfAtDepth(tu, COMPONENT_Cb, currDepth) : false);
-          m_CABACEstimator->cbf_comp(*csFull, TU::getCbfAtDepth(tu, compID, currDepth), tu.blocks[compID], currDepth,
-                                     prevCbf);
+          m_CABACEstimator->cbf_comp(TU::getCbfAtDepth(tu, compID, currDepth), tu.blocks[compID], currDepth, prevCbf,
+                                     false, BdpcmMode::NONE);
         }
       }
     }
@@ -10358,7 +10345,8 @@ void InterSearch::xEstimateInterResidualQT(CodingStructure &cs, Partitioner &par
       {
         if( compID == COMPONENT_Cr )
         {
-          const int cbfMask = ( TU::getCbf( tu, COMPONENT_Cb ) ? 2 : 0 ) + ( TU::getCbf( tu, COMPONENT_Cr ) ? 1 : 0 );
+          const int cbfMask =
+            (TU::getCbf(tu, COMPONENT_Cb) ? CBF_MASK_CB : 0) + (TU::getCbf(tu, COMPONENT_Cr) ? CBF_MASK_CR : 0);
           m_CABACEstimator->joint_cb_cr(tu, cbfMask);
         }
         if( TU::getCbf( tu, compID ) )

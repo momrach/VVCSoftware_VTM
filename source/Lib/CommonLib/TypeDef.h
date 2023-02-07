@@ -42,6 +42,7 @@
 #error Include CommonDef.h not TypeDef.h
 #endif
 
+#include <array>
 #include <vector>
 #include <utility>
 #include <sstream>
@@ -49,24 +50,21 @@
 #include <cstring>
 #include <assert.h>
 #include <cassert>
+#include "CommonDef.h"
 
 // clang-format off
 
+#define JVET_AB0080                                       1 // GOP-based RPR encoder control
+#if JVET_AB0080
+#define JVET_AB0080_CHROMA_QP_FIX                         1 // fix to align chroma QP changes with luma QP changes
+#endif
+#define JVET_AB0081                                       1 // JVET-AB0081: Increased length of filters used for upscaling reconstructed pictures in VTM
 
 //########### place macros to be removed in next cycle below this line ###############
-#define JVET_AA0056_GATING_FILTER_CHARACTERISTICS         1 // JVET-AA0056 AHG9: on syntax gating in the neural-network post-filter characteristics SEI message
-#define JVET_AA0100_SEPERATE_COLOR_CHARACTERISTICS        1 // JVET-AA0100 AHG9: On auxiliary input and separate colour description in the neural-network post-filter characteristics SEI message
-#define JVET_AA0067_NNPFC_SEI_FIX                         1 // JVET-AA0067 AHG9: Some specification improvements for neural-network post-filter characteristics SEI message	
-#define JVET_AA0110_PHASE_INDICATION_SEI_MESSAGE          1 //  Software support of Phase Indication SEI message
-#define JVET_AA0054_CHROMA_FORMAT_FLAG                    1 // JVET-AA0054 PROPOSAL2: Signalling improvements to specify output chroma information
-#define JVET_AA0054_CHROMA_UPSAMPLING_CONSTRAINT          1 // JVET-AA0054 PROPOSAL3: Constraint to prevent chroma upsampling when input chroma format is monochrome or YUV444
-#define JVET_AA0102_JVET_AA2027_SEI_PROCESSING_ORDER      1 // JVET-AA0102 and JVET-AA2027: SEI processing order SEI message in VVC (Draft 1) (SEI processing order SEI message carries information indicating the preferred processing order, as determined by the encoder)
-#define JVET_AA0055_SIGNAL_ADDITIONAL_PADDING             1 // JVET-AA0055 PROPOSAL A: Allow for signalling additional padding types for the neural network
-#define JVET_AA0055_SUPPORT_BINARY_NEURAL_NETWORK         1 // JVET-AA0055 PROPOSAL B: Allow for signalling the use of binary neural network
-#define JVET_AA0054_SPECIFY_NN_POST_FILTER_DATA           1 // JVET-AA0054_PROPOSAL1: Method to specify neural network post filter data via an external URL
+#define JVET_AB0047_MOVE_GATED_SYNTAX_OF_NNPFC_URIS_AFTER_NNPFC_MODEIDC 1
+#define JVET_AB0072                                      1 //Green-MPEG SEI Messaging (JVET-AB0072)
 
 //########### place macros to be be kept below this line ###############
-#define JVET_X0143_ALF_APS_ID_OFFSET                      0 // A value between 0 to 7 inclusive. This macro should be kept, or to be defined as a configuration parameter if possible.
 
 #define GDR_ENABLED   1
 
@@ -140,6 +138,12 @@ typedef std::pair<int, int>  TrCost;
 
 #define KEEP_PRED_AND_RESI_SIGNALS                        0
 
+#if JVET_AB0072
+#ifndef GREEN_METADATA_SEI_ENABLED
+#define GREEN_METADATA_SEI_ENABLED 0 //JVET-AB0072: Analyser for the Green Metadata SEI
+#endif
+#endif
+
 // ====================================================================================================================
 // Debugging
 // ====================================================================================================================
@@ -148,7 +152,6 @@ typedef std::pair<int, int>  TrCost;
 
 #define PRINT_MACRO_VALUES                                1 ///< When enabled, the encoder prints out a list of the non-environment-variable controlled macros and their values on startup
 
-#define INTRA_FULL_SEARCH                                 0 ///< enables full mode search for intra estimation
 
 // TODO: rename this macro to DECODER_DEBUG_BIT_STATISTICS (may currently cause merge issues with other branches)
 // This can be enabled by the makefile
@@ -176,9 +179,6 @@ typedef std::pair<int, int>  TrCost;
 // ====================================================================================================================
 
 #define DECODER_CHECK_SUBSTREAM_AND_SLICE_TRAILING_BYTES  1 ///< TODO: integrate this macro into a broader conformance checking system.
-#define U0040_MODIFIED_WEIGHTEDPREDICTION_WITH_BIPRED_AND_CLIPPING 1
-#define U0033_ALTERNATIVE_TRANSFER_CHARACTERISTICS_SEI    1 ///< Alternative transfer characteristics SEI message (JCTVC-U0033, with syntax naming from V1005)
-#define X0038_LAMBDA_FROM_QP_CAPABILITY                   1 ///< This approach derives lambda from QP+QPoffset+QPoffset2. QPoffset2 is derived from QP+QPoffset using a linear model that is clipped between 0 and 3.
                                                             // To use this capability enable config parameter LambdaFromQpEnable
 
 // ====================================================================================================================
@@ -216,11 +216,6 @@ typedef std::pair<int, int>  TrCost;
 
 #define RDOQ_CHROMA_LAMBDA                                1 ///< F386: weighting of chroma for RDOQ
 
-#define U0132_TARGET_BITS_SATURATION                      1 ///< Rate control with target bits saturation method
-#ifdef  U0132_TARGET_BITS_SATURATION
-#define V0078_ADAPTIVE_LOWER_BOUND                        1 ///< Target bits saturation with adaptive lower bound
-#endif
-#define W0038_DB_OPT                                      1 ///< adaptive DB parameter selection, LoopFilterOffsetInPPS and LoopFilterDisable are set to 0 and DeblockingFilterMetric=2;
 #define W0038_CQP_ADJ                                     1 ///< chroma QP adjustment based on TL, CQPTLAdjustEnabled is set to 1;
 
 #define SHARP_LUMA_DELTA_QP                               1 ///< include non-normative LCU deltaQP and normative chromaQP change
@@ -231,9 +226,7 @@ typedef std::pair<int, int>  TrCost;
 
 #define RDOQ_CHROMA                                       1 ///< use of RDOQ in chroma
 
-#define QP_SWITCHING_FOR_PARALLEL                         1 ///< Replace floating point QP with a source-file frame number. After switching POC, increase base QP instead of frame level QP.
 
-#define LUMA_ADAPTIVE_DEBLOCKING_FILTER_QP_OFFSET         1 /// JVET-L0414 (CE11.2.2) with explicit signalling of num interval, threshold and qpOffset
 // ====================================================================================================================
 // Derived macros
 // ====================================================================================================================
@@ -292,6 +285,34 @@ typedef       uint64_t        Distortion;        ///< distortion measurement
 // Enumeration
 // ====================================================================================================================
 
+// casts enum to underlying integer type
+template<typename E> constexpr typename std::underlying_type<E>::type to_underlying(E e) noexcept
+{
+  return static_cast<typename std::underlying_type<E>::type>(e);
+}
+
+// array indexed by an enum type
+template<class T, class E> struct EnumArray : public std::array<T, to_underlying(E::NUM)>
+{
+  using base            = std::array<T, to_underlying(E::NUM)>;
+  using size_type       = E;
+  using reference       = T &;
+  using const_reference = const T &;
+
+public:
+  constexpr EnumArray() : base() {}
+  constexpr EnumArray(std::initializer_list<T> l)
+  {
+    size_t j = 0;
+    for (const auto &i: l)
+    {
+      base::at(j++) = i;
+    }
+  }
+
+  reference                 operator[](size_type e) { return base::operator[](to_underlying(e)); }
+  constexpr const_reference operator[](size_type e) const { return base::operator[](to_underlying(e)); }
+};
 
 enum ApsType
 {
@@ -308,14 +329,12 @@ enum QuantFlags
   Q_SELECTIVE_RDOQ = 0x4,
 };
 
-//EMT transform tags
-enum TransType
+enum class TransType
 {
   DCT2 = 0,
-  DCT8 = 1,
-  DST7 = 2,
-  NUM_TRANS_TYPE = 3,
-  DCT2_EMT = 4
+  DCT8,
+  DST7,
+  NUM
 };
 
 enum MTSIdx
@@ -366,6 +385,13 @@ enum SbtMode
   SBT_HOR_Q0 = 6,
   SBT_HOR_Q1 = 7,
   NUMBER_SBT_MODE
+};
+
+enum class BdpcmMode : uint8_t
+{
+  NONE = 0,
+  HOR,
+  VER
 };
 
 /// supported slice type
@@ -585,13 +611,20 @@ enum MESearchMethod
 };
 
 /// coefficient scanning type used in ACS
-enum CoeffScanType
+enum class CoeffScanType
 {
-  SCAN_DIAG = 0,        ///< up-right diagonal scan
-  SCAN_TRAV_HOR = 1,
-  SCAN_TRAV_VER = 2,
-  SCAN_NUMBER_OF_TYPES
+  DIAG = 0,
+  TRAV_HOR = 1,
+  TRAV_VER = 2,
+  NUM
 };
+
+static inline CoeffScanType operator++(CoeffScanType &a, int)
+{
+  CoeffScanType b = a;
+  a = static_cast<CoeffScanType>(to_underlying(a) + 1);
+  return b;
+}
 
 enum CoeffScanGroupType
 {
@@ -634,45 +667,47 @@ enum ScalingList1dStartIdx
 };
 
 // For use with decoded picture hash SEI messages, generated by encoder.
-enum HashType
+enum class HashType
 {
-  HASHTYPE_MD5             = 0,
-  HASHTYPE_CRC             = 1,
-  HASHTYPE_CHECKSUM        = 2,
-  HASHTYPE_NONE            = 3,
-  NUMBER_OF_HASHTYPES      = 4
+  NONE     = -1,
+  MD5      = 0,
+  CRC      = 1,
+  CHECKSUM = 2,
+  NUM
 };
 
-enum SAOMode //mode
+enum class SAOMode : uint8_t
 {
-  SAO_MODE_OFF = 0,
-  SAO_MODE_NEW,
-  SAO_MODE_MERGE,
-  NUM_SAO_MODES
+  OFF = 0,
+  NEW,
+  MERGE,
+  NUM
 };
 
-enum SAOModeMergeTypes
+enum class SAOModeMergeTypes : int8_t
 {
-  SAO_MERGE_LEFT =0,
-  SAO_MERGE_ABOVE,
-  NUM_SAO_MERGE_TYPES
+  NONE = -1,
+  LEFT = 0,
+  ABOVE,
+  NUM
 };
 
-
-enum SAOModeNewTypes
+enum class SAOModeNewTypes : int8_t
 {
-  SAO_TYPE_START_EO =0,
-  SAO_TYPE_EO_0 = SAO_TYPE_START_EO,
-  SAO_TYPE_EO_90,
-  SAO_TYPE_EO_135,
-  SAO_TYPE_EO_45,
+  NONE     = -1,
+  START_EO = 0,
+  EO_0     = START_EO,
+  EO_90,
+  EO_135,
+  EO_45,
 
-  SAO_TYPE_START_BO,
-  SAO_TYPE_BO = SAO_TYPE_START_BO,
+  START_BO,
+  BO = START_BO,
 
-  NUM_SAO_NEW_TYPES
+  NUM
 };
-#define NUM_SAO_EO_TYPES_LOG2 2
+
+static constexpr int NUM_SAO_EO_TYPES_LOG2 = 2;
 
 enum SAOEOClasses
 {
@@ -684,7 +719,6 @@ enum SAOEOClasses
   NUM_SAO_EO_CLASSES,
 };
 
-#if JVET_AA0055_SIGNAL_ADDITIONAL_PADDING
 enum NNPC_PaddingType
 {
   ZERO_PADDING = 0,
@@ -693,16 +727,13 @@ enum NNPC_PaddingType
   WRAP_AROUND_PADDING = 3,
   FIXED_PADDING = 4
 };
-#endif
 
-#if JVET_AA0054_SPECIFY_NN_POST_FILTER_DATA
 enum POST_FILTER_MODE
 {
   EXTERNAL = 0,
   INTERNAL = 1,
   URI =2
 };
-#endif
 
 #define NUM_SAO_BO_CLASSES_LOG2  5
 #define NUM_SAO_BO_CLASSES       (1<<NUM_SAO_BO_CLASSES_LOG2)
@@ -841,6 +872,7 @@ enum NalUnitType
   NAL_UNIT_INVALID
 };
 
+
 #if SHARP_LUMA_DELTA_QP
 enum LumaLevelToDQPMode
 {
@@ -895,7 +927,11 @@ enum ImvMode
 struct SAOOffset
 {
   SAOMode modeIdc; // NEW, MERGE, OFF
-  int typeIdc;     // union of SAOModeMergeTypes and SAOModeNewTypes, depending on modeIdc.
+  union
+  {
+    SAOModeMergeTypes mergeType;
+    SAOModeNewTypes   newType;
+  } typeIdc;
   int typeAuxInfo; // BO: starting band index
   int offset[MAX_NUM_SAO_CLASSES];
 
@@ -1337,7 +1373,7 @@ struct XUCache
   TUCache tuCache;
 };
 
-#define SIGN(x) ( (x) >= 0 ? 1 : -1 )
+
 
 //! \}
 

@@ -47,7 +47,7 @@
 //! \{
 
 Slice::Slice()
-  : m_iPOC(0)
+  : m_poc(0)
   , m_iLastIDR(0)
   , m_prevGDRInSameLayerPOC(-MAX_INT)
   , m_iAssociatedIRAP(0)
@@ -62,7 +62,7 @@ Slice::Slice()
   , m_eSliceType(I_SLICE)
   , m_noOutputOfPriorPicsFlag(0)
   , m_iSliceQp(0)
-  , m_ChromaQpAdjEnabled(false)
+  , m_chromaQpAdjEnabled(false)
   , m_lmcsEnabledFlag(0)
   , m_explicitScalingListUsed(0)
   , m_deblockingFilterDisable(false)
@@ -78,11 +78,11 @@ Slice::Slice()
   , m_signDataHidingEnabledFlag(false)
   , m_tsResidualCodingDisabledFlag(false)
   , m_pendingRasInit(false)
-  , m_bCheckLDC(false)
+  , m_checkLdc(false)
   , m_biDirPred(false)
   , m_lmChromaCheckDisable(false)
   , m_iSliceQpDelta(0)
-  , m_iDepth(0)
+  , m_hierPredLayerIdx(0)
   , m_pcSPS(nullptr)
   , m_pcPPS(nullptr)
   , m_pcPic(nullptr)
@@ -94,7 +94,7 @@ Slice::Slice()
   , m_independentSliceIdx(0)
   , m_nextSlice(false)
   , m_sliceBits(0)
-  , m_bFinalized(false)
+  , m_finalized(false)
   , m_bTestWeightPred(false)
   , m_bTestWeightBiPred(false)
   , m_substreamSizes()
@@ -104,14 +104,13 @@ Slice::Slice()
   , m_encCABACTableIdx(I_SLICE)
   , m_iProcessingStartTime(0)
   , m_dProcessingTime(0)
-  , m_tsrc_index(0)
 {
   for (uint32_t i = 0; i < MAX_TSRC_RICE; i++)
   {
     m_riceBit[i] = 0;
   }
 
-  m_cnt_right_bottom = 0;
+  m_cntRightBottom = 0;
 
   for(uint32_t i=0; i<NUM_REF_PIC_LIST_01; i++)
   {
@@ -178,7 +177,7 @@ void Slice::initSlice()
 
   m_noOutputOfPriorPicsFlag = 0;
 
-  m_bCheckLDC = false;
+  m_checkLdc = false;
 
   m_biDirPred = false;
   m_lmChromaCheckDisable = false;
@@ -191,8 +190,7 @@ void Slice::initSlice()
   }
   m_iSliceChromaQpDelta[JOINT_CbCr] = 0;
 
-
-  m_bFinalized=false;
+  m_finalized = false;
 
   m_substreamSizes.clear();
   m_cabacInitFlag        = false;
@@ -573,16 +571,33 @@ void Slice::checkColRefIdx(uint32_t curSliceSegmentIdx, const Picture* pic)
   }
 }
 
-void Slice::checkCRA(const ReferencePictureList* pRPL0, const ReferencePictureList* pRPL1, const int pocCRA, PicList& rcListPic)
+void Slice::checkCRA(const ReferencePictureList* pRPL0, const ReferencePictureList* pRPL1, const int pocCRA, CheckCRAFlags &flags, PicList& rcListPic)
 {
   if (pocCRA < MAX_UINT && getPOC() > pocCRA)
   {
-    uint32_t numRefPic = pRPL0->getNumberOfShorttermPictures() + pRPL0->getNumberOfLongtermPictures();
+    if (flags.seenLeadingFieldPic && flags.trailingFieldHadRefIssue)
+    {
+      THROW("Invalid state");
+    }
+
+    uint32_t numRefPic = pRPL0->getNumberOfShorttermPictures() + pRPL0->getNumberOfLongtermPictures() + pRPL0->getNumberOfInterLayerPictures();
     for (int i = 0; i < numRefPic; i++)
     {
       if (!pRPL0->isRefPicLongterm(i))
       {
-        CHECK(getPOC() + pRPL0->getRefPicIdentifier(i) < pocCRA, "Invalid state");
+        if (getPOC() + pRPL0->getRefPicIdentifier(i) < pocCRA)
+        {
+          // report error immediately if we are
+          //   processing frames
+          //   or this is second trailing field picture
+          //   or this is trailing field picture after leading field picture
+          //   or this is active reference picture of trailing field picture
+          CHECK(!getSPS()->getFieldSeqFlag() || flags.seenTrailingFieldPic || flags.seenLeadingFieldPic || i < getNumRefIdx(REF_PIC_LIST_0), "Invalid state");
+
+          // otherwise, we are checking non-active reference picture of first trailing field picture
+          flags.trailingFieldHadRefIssue = true;
+          return;
+        }
       }
       else if (!pRPL0->isInterLayerRefPic(i))
       {
@@ -595,16 +610,25 @@ void Slice::checkCRA(const ReferencePictureList* pRPL0, const ReferencePictureLi
         }
         const Picture *ltrp =
           xGetLongTermRefPic(rcListPic, ltrpPoc, pRPL0->getDeltaPocMSBPresentFlag(i), m_pcPic->layerId);
-        CHECK(ltrp == nullptr, "Long-term pic not found");
-        CHECK(ltrp->getPOC() < pocCRA, "Invalid state");
+        if (ltrp == nullptr || ltrp->getPOC() < pocCRA)
+        {
+          CHECK(!getSPS()->getFieldSeqFlag() || flags.seenTrailingFieldPic || flags.seenLeadingFieldPic || i < getNumRefIdx(REF_PIC_LIST_0), "Invalid state");
+          flags.trailingFieldHadRefIssue = true;
+          return;
+        }
       }
     }
-    numRefPic = pRPL1->getNumberOfShorttermPictures() + pRPL1->getNumberOfLongtermPictures();
+    numRefPic = pRPL1->getNumberOfShorttermPictures() + pRPL1->getNumberOfLongtermPictures() + pRPL1->getNumberOfInterLayerPictures();
     for (int i = 0; i < numRefPic; i++)
     {
       if (!pRPL1->isRefPicLongterm(i))
       {
-        CHECK(getPOC() + pRPL1->getRefPicIdentifier(i) < pocCRA, "Invalid state");
+        if (getPOC() + pRPL1->getRefPicIdentifier(i) < pocCRA)
+        {
+          CHECK(!getSPS()->getFieldSeqFlag() || flags.seenTrailingFieldPic || flags.seenLeadingFieldPic || i < getNumRefIdx(REF_PIC_LIST_1), "Invalid state");
+          flags.trailingFieldHadRefIssue = true;
+          return;
+        }
       }
       else if( !pRPL1->isInterLayerRefPic( i ) )
       {
@@ -617,10 +641,24 @@ void Slice::checkCRA(const ReferencePictureList* pRPL0, const ReferencePictureLi
         }
         const Picture *ltrp =
           xGetLongTermRefPic(rcListPic, ltrpPoc, pRPL1->getDeltaPocMSBPresentFlag(i), m_pcPic->layerId);
-        CHECK(ltrp == nullptr, "Long-term pic not found");
-        CHECK(ltrp->getPOC() < pocCRA, "Invalid state");
+        if (ltrp == nullptr || ltrp->getPOC() < pocCRA)
+        {
+          CHECK(!getSPS()->getFieldSeqFlag() || flags.seenTrailingFieldPic || flags.seenLeadingFieldPic || i < getNumRefIdx(REF_PIC_LIST_1), "Invalid state");
+          flags.trailingFieldHadRefIssue = true;
+          return;
+        }
       }
     }
+
+    if (getSPS()->getFieldSeqFlag())
+    {
+      flags.seenTrailingFieldPic = true;
+    }
+  }
+  else if (getSPS()->getFieldSeqFlag() && getPOC() < pocCRA)
+  {
+    flags.seenLeadingFieldPic = true;
+    flags.trailingFieldHadRefIssue = false;
   }
 }
 
@@ -789,7 +827,7 @@ void Slice::checkSTSA(PicList& rcListPic)
     while (iterPic != rcListPic.end())
     {
       pcRefPic = *(iterPic++);
-      if (!pcRefPic->referenced || pcRefPic->getPOC() == m_iPOC)
+      if (!pcRefPic->referenced || pcRefPic->getPOC() == m_poc)
       {
         continue;
       }
@@ -898,12 +936,12 @@ void Slice::copySliceInfo(Slice *pSrc, bool cpyAlmostAll)
 
   int i, j, k;
 
-  m_iPOC                 = pSrc->m_iPOC;
+  m_poc                               = pSrc->m_poc;
   m_eNalUnitType         = pSrc->m_eNalUnitType;
   m_eSliceType           = pSrc->m_eSliceType;
   m_iSliceQp             = pSrc->m_iSliceQp;
   m_iSliceQpBase         = pSrc->m_iSliceQpBase;
-  m_ChromaQpAdjEnabled              = pSrc->m_ChromaQpAdjEnabled;
+  m_chromaQpAdjEnabled                = pSrc->m_chromaQpAdjEnabled;
   m_deblockingFilterDisable         = pSrc->m_deblockingFilterDisable;
   m_deblockingFilterOverrideFlag    = pSrc->m_deblockingFilterOverrideFlag;
   m_deblockingFilterBetaOffsetDiv2  = pSrc->m_deblockingFilterBetaOffsetDiv2;
@@ -915,14 +953,14 @@ void Slice::copySliceInfo(Slice *pSrc, bool cpyAlmostAll)
   m_depQuantEnabledFlag               = pSrc->m_depQuantEnabledFlag;
   m_signDataHidingEnabledFlag         = pSrc->m_signDataHidingEnabledFlag;
   m_tsResidualCodingDisabledFlag      = pSrc->m_tsResidualCodingDisabledFlag;
-  m_tsrc_index                        = pSrc->m_tsrc_index;
+  m_tsrcIndex                         = pSrc->m_tsrcIndex;
 
   for (i = 0; i < MAX_TSRC_RICE; i++)
   {
     m_riceBit[i] = pSrc->m_riceBit[i];
   }
   m_reverseLastSigCoeffFlag = pSrc->m_reverseLastSigCoeffFlag;
-  m_cnt_right_bottom        = pSrc->m_cnt_right_bottom;
+  m_cntRightBottom          = pSrc->m_cntRightBottom;
 
   for (i = 0; i < NUM_REF_PIC_LIST_01; i++)
   {
@@ -934,7 +972,7 @@ void Slice::copySliceInfo(Slice *pSrc, bool cpyAlmostAll)
     m_list1IdxToList0Idx[i] = pSrc->m_list1IdxToList0Idx[i];
   }
 
-  m_bCheckLDC             = pSrc->m_bCheckLDC;
+  m_checkLdc             = pSrc->m_checkLdc;
   m_iSliceQpDelta        = pSrc->m_iSliceQpDelta;
 
   m_biDirPred = pSrc->m_biDirPred;
@@ -960,7 +998,7 @@ void Slice::copySliceInfo(Slice *pSrc, bool cpyAlmostAll)
   }
   if (cpyAlmostAll)
   {
-    m_iDepth = pSrc->m_iDepth;
+    m_hierPredLayerIdx = pSrc->m_hierPredLayerIdx;
   }
 
   // access channel
@@ -1638,7 +1676,7 @@ void Slice::applyReferencePictureListBasedMarking( PicList& rcListPic, const Ref
       {
         curPoc = curPoc & (pocCycle - 1);
       }
-      if (rpcPic->longTerm && curPoc == refPoc && rpcPic->referenced)
+      if (rpcPic->longTerm && curPoc == refPoc && rpcPic->referenced && rpcPic->reconstructed && rpcPic->layerId == getNalUnitLayerId())
       {
         isAvailable = 1;
         break;
@@ -1666,7 +1704,7 @@ void Slice::applyReferencePictureListBasedMarking( PicList& rcListPic, const Ref
         {
           curPoc = curPoc & (pocCycle - 1);
         }
-        if (!rpcPic->longTerm && curPoc == refPoc && rpcPic->referenced)
+        if (!rpcPic->longTerm && curPoc == refPoc && rpcPic->referenced && rpcPic->reconstructed && rpcPic->layerId == getNalUnitLayerId())
         {
           isAvailable = 1;
           rpcPic->longTerm = true;
@@ -1697,7 +1735,7 @@ void Slice::applyReferencePictureListBasedMarking( PicList& rcListPic, const Ref
         // Diagonal inter-layer prediction is not allowed
         CHECK( pRPL0->getRefPicIdentifier( i ), "ILRP identifier should be 0" );
 
-        if( pcPic->poc == m_iPOC )
+        if (pcPic->poc == m_poc)
         {
           isReference = 1;
           pcPic->longTerm = true;
@@ -1742,7 +1780,7 @@ void Slice::applyReferencePictureListBasedMarking( PicList& rcListPic, const Ref
         // Diagonal inter-layer prediction is not allowed
         CHECK( pRPL1->getRefPicIdentifier( i ), "ILRP identifier should be 0" );
 
-        if( pcPic->poc == m_iPOC )
+        if (pcPic->poc == m_poc)
         {
           isReference = 1;
           pcPic->longTerm = true;
@@ -1781,7 +1819,7 @@ void Slice::applyReferencePictureListBasedMarking( PicList& rcListPic, const Ref
     }
     // mark the picture as "unused for reference" if it is not in
     // the Reference Picture List
-    if( pcPic->layerId == layerId && pcPic->poc != m_iPOC && isReference == 0 )
+    if (pcPic->layerId == layerId && pcPic->poc != m_poc && isReference == 0)
     {
       pcPic->referenced = false;
       pcPic->longTerm = false;
@@ -1833,7 +1871,7 @@ int Slice::checkThatAllRefPicsAreAvailable(PicList& rcListPic, const ReferencePi
       {
         curPoc = curPoc & (pocCycle - 1);
       }
-      if (rpcPic->longTerm && curPoc == refPoc && rpcPic->referenced)
+      if (rpcPic->longTerm && curPoc == refPoc && rpcPic->referenced && rpcPic->reconstructed && rpcPic->layerId == m_nuhLayerId)
       {
         isAvailable = 1;
         break;
@@ -1857,7 +1895,7 @@ int Slice::checkThatAllRefPicsAreAvailable(PicList& rcListPic, const ReferencePi
         {
           curPoc = curPoc & (pocCycle - 1);
         }
-        if (!rpcPic->longTerm && curPoc == refPoc && rpcPic->referenced)
+        if (!rpcPic->longTerm && curPoc == refPoc && rpcPic->referenced && rpcPic->reconstructed && rpcPic->layerId == m_nuhLayerId)
         {
           isAvailable = 1;
           rpcPic->longTerm = true;
@@ -1891,7 +1929,7 @@ int Slice::checkThatAllRefPicsAreAvailable(PicList& rcListPic, const ReferencePi
     while (iterPic != rcListPic.end())
     {
       rpcPic = *(iterPic++);
-      if (!rpcPic->longTerm && rpcPic->getPOC() == this->getPOC() + pRPL->getRefPicIdentifier(ii) && rpcPic->referenced)
+      if (rpcPic->getPOC() == this->getPOC() + pRPL->getRefPicIdentifier(ii) && rpcPic->referenced && rpcPic->layerId == m_nuhLayerId)
       {
         isAvailable = 1;
         break;
@@ -1945,7 +1983,7 @@ int Slice::checkThatAllRefPicsAreAvailable(PicList& rcListPic, const ReferencePi
       {
         curPoc = curPoc & (pocCycle - 1);
       }
-      if (rpcPic->longTerm && curPoc == refPoc && rpcPic->referenced)
+      if (rpcPic->longTerm && curPoc == refPoc && rpcPic->referenced && rpcPic->reconstructed && rpcPic->layerId == getNalUnitLayerId())
       {
         isAvailable = 1;
         break;
@@ -1969,7 +2007,7 @@ int Slice::checkThatAllRefPicsAreAvailable(PicList& rcListPic, const ReferencePi
         {
           curPoc = curPoc & (pocCycle - 1);
         }
-        if (!rpcPic->longTerm && curPoc == refPoc && rpcPic->referenced)
+        if (!rpcPic->longTerm && curPoc == refPoc && rpcPic->referenced && rpcPic->reconstructed && rpcPic->layerId == getNalUnitLayerId())
         {
           isAvailable = 1;
           rpcPic->longTerm = true;
@@ -2004,7 +2042,7 @@ int Slice::checkThatAllRefPicsAreAvailable(PicList& rcListPic, const ReferencePi
     while (iterPic != rcListPic.end())
     {
       rpcPic = *(iterPic++);
-      if (!rpcPic->longTerm && rpcPic->getPOC() == this->getPOC() + pRPL->getRefPicIdentifier(ii) && rpcPic->referenced)
+      if (rpcPic->getPOC() == this->getPOC() + pRPL->getRefPicIdentifier(ii) && rpcPic->referenced && rpcPic->layerId == m_nuhLayerId)
       {
         isAvailable = 1;
         break;
@@ -2033,7 +2071,7 @@ bool Slice::isPOCInRefPicList(const ReferencePictureList *rpl, int poc )
       // Diagonal inter-layer prediction is not allowed
       CHECK( rpl->getRefPicIdentifier( i ), "ILRP identifier should be 0" );
 
-      if( poc == m_iPOC )
+      if (poc == m_poc)
       {
         return true;
       }
@@ -2201,8 +2239,8 @@ void  Slice::initWpAcDcParam()
 {
   for(int iComp = 0; iComp < MAX_NUM_COMPONENT; iComp++ )
   {
-    m_weightACDCParam[iComp].iAC = 0;
-    m_weightACDCParam[iComp].iDC = 0;
+    m_weightACDCParam[iComp].ac = 0;
+    m_weightACDCParam[iComp].dc = 0;
   }
 }
 
@@ -2331,24 +2369,24 @@ unsigned Slice::getMinPictureDistance() const
 // Video parameter set (VPS)
 // ------------------------------------------------------------------------------------------------
 VPS::VPS()
-  : m_VPSId(0)
+  : m_vpsId(0)
   , m_maxLayers(1)
   , m_vpsMaxSubLayers(7)
-  , m_vpsDefaultPtlDpbHrdMaxTidFlag (true)
+  , m_vpsDefaultPtlDpbHrdMaxTidFlag(true)
   , m_vpsAllIndependentLayersFlag(true)
-  , m_vpsEachLayerIsAnOlsFlag (1)
-  , m_vpsOlsModeIdc (0)
-  , m_vpsNumOutputLayerSets (1)
-  , m_vpsNumPtls (1)
+  , m_vpsEachLayerIsAnOlsFlag(1)
+  , m_vpsOlsModeIdc(0)
+  , m_vpsNumOutputLayerSets(1)
+  , m_vpsNumPtls(1)
   , m_vpsExtensionFlag(false)
   , m_vpsGeneralHrdParamsPresentFlag(false)
   , m_vpsSublayerCpbParamsPresentFlag(false)
   , m_numOlsTimingHrdParamsMinus1(0)
-  , m_totalNumOLSs( 1 )
-  , m_numMultiLayeredOlss( 0 )
-  , m_numDpbParams( 0 )
-  , m_sublayerDpbParamsPresentFlag( false )
-  , m_targetOlsIdx( 0 )
+  , m_totalNumOLSs(1)
+  , m_numMultiLayeredOlss(0)
+  , m_numDpbParams(0)
+  , m_sublayerDpbParamsPresentFlag(false)
+  , m_targetOlsIdx(0)
 {
   for (int i = 0; i < MAX_VPS_SUBLAYERS; i++)
   {
@@ -2889,113 +2927,110 @@ SPSRExt::SPSRExt()
 {
 }
 
-
 SPS::SPS()
-: m_SPSId                     (  0)
-, m_VPSId                     ( 0 )
-, m_layerId                   ( 0 )
-, m_affineAmvrEnabledFlag     ( false )
-, m_DMVR                      ( false )
-, m_MMVD                      ( false )
-, m_SBT                       ( false )
-, m_ISP                       ( false )
-, m_chromaFormatIdc           (CHROMA_420)
-, m_uiMaxTLayers              (  1)
-, m_ptlDpbHrdParamsPresentFlag (1)
-, m_SubLayerDpbParamsFlag      (0)
-// Structure
-, m_maxWidthInLumaSamples     (352)
-, m_maxHeightInLumaSamples    (288)
-, m_subPicInfoPresentFlag     (false)
-, m_numSubPics(1)
-, m_independentSubPicsFlag     (false)
-, m_subPicSameSizeFlag        (false)
-, m_subPicIdMappingExplicitlySignalledFlag ( false )
-, m_subPicIdMappingPresentFlag ( false )
-, m_subPicIdLen(16)
-, m_log2MinCodingBlockSize    (  2)
-, m_CTUSize(0)
-, m_minQT{ 0, 0, 0 }
-, m_maxMTTHierarchyDepth{ MAX_BT_DEPTH, MAX_BT_DEPTH_INTER, MAX_BT_DEPTH_C }
-, m_maxBTSize{ 0, 0, 0 }
-, m_maxTTSize{ 0, 0, 0 }
-, m_uiMaxCUWidth              ( 32)
-, m_uiMaxCUHeight             ( 32)
-, m_numRPL0                   ( 0 )
-, m_numRPL1                   ( 0 )
-, m_rpl1CopyFromRpl0Flag      ( false )
-, m_rpl1IdxPresentFlag        ( false )
-, m_allRplEntriesHasSameSignFlag ( true )
-, m_bLongTermRefsPresent      (false)
-// Tool list
-, m_transformSkipEnabledFlag  (false)
-, m_log2MaxTransformSkipBlockSize (2)
-, m_BDPCMEnabledFlag          (false)
-, m_JointCbCrEnabledFlag      (false)
-, m_entropyCodingSyncEnabledFlag(false)
-, m_entryPointPresentFlag(false)
-, m_internalMinusInputBitDepth{ 0, 0 }
-, m_sbtmvpEnabledFlag         (false)
-, m_bdofEnabledFlag           (false)
-, m_fpelMmvdEnabledFlag       ( false )
-, m_BdofControlPresentInPhFlag( false )
-, m_DmvrControlPresentInPhFlag( false )
-, m_ProfControlPresentInPhFlag( false )
-, m_uiBitsForPOC              (  8)
-, m_pocMsbCycleFlag           ( false )
-, m_pocMsbCycleLen            ( 1 )
-, m_numExtraPHBytes           ( 0 )
-, m_numExtraSHBytes           ( 0 )
-, m_numLongTermRefPicSPS      (  0)
+  : m_spsId(0)
+  , m_vpsId(0)
+  , m_layerId(0)
+  , m_affineAmvrEnabledFlag(false)
+  , m_DMVR(false)
+  , m_MMVD(false)
+  , m_SBT(false)
+  , m_ISP(false)
+  , m_chromaFormatIdc(CHROMA_420)
+  , m_uiMaxTLayers(1)
+  , m_ptlDpbHrdParamsPresentFlag(1)
+  , m_subLayerDpbParamsFlag(0)
+  // Structure
+  , m_maxWidthInLumaSamples(352)
+  , m_maxHeightInLumaSamples(288)
+  , m_subPicInfoPresentFlag(false)
+  , m_numSubPics(1)
+  , m_independentSubPicsFlag(false)
+  , m_subPicSameSizeFlag(false)
+  , m_subPicIdMappingExplicitlySignalledFlag(false)
+  , m_subPicIdMappingPresentFlag(false)
+  , m_subPicIdLen(16)
+  , m_log2MinCodingBlockSize(2)
+  , m_CTUSize(0)
+  , m_minQT{ 0, 0, 0 }
+  , m_maxMTTHierarchyDepth{ MAX_BT_DEPTH, MAX_BT_DEPTH_INTER, MAX_BT_DEPTH_C }
+  , m_maxBTSize{ 0, 0, 0 }
+  , m_maxTTSize{ 0, 0, 0 }
+  , m_maxCuWidth(32)
+  , m_maxCuHeight(32)
+  , m_numRPL0(0)
+  , m_numRPL1(0)
+  , m_rpl1CopyFromRpl0Flag(false)
+  , m_rpl1IdxPresentFlag(false)
+  , m_allRplEntriesHasSameSignFlag(true)
+  , m_longTermRefsPresent(false)
+  // Tool list
+  , m_transformSkipEnabledFlag(false)
+  , m_log2MaxTransformSkipBlockSize(2)
+  , m_bdpcmEnabledFlag(false)
+  , m_jointCbCrEnabledFlag(false)
+  , m_entropyCodingSyncEnabledFlag(false)
+  , m_entryPointPresentFlag(false)
+  , m_internalMinusInputBitDepth{ 0, 0 }
+  , m_sbtmvpEnabledFlag(false)
+  , m_bdofEnabledFlag(false)
+  , m_fpelMmvdEnabledFlag(false)
+  , m_bdofControlPresentInPhFlag(false)
+  , m_dmvrControlPresentInPhFlag(false)
+  , m_profControlPresentInPhFlag(false)
+  , m_bitsForPoc(8)
+  , m_pocMsbCycleFlag(false)
+  , m_pocMsbCycleLen(1)
+  , m_numExtraPHBytes(0)
+  , m_numExtraSHBytes(0)
+  , m_numLongTermRefPicSPS(0)
 
-, m_log2MaxTbSize             (  6)
+  , m_log2MaxTbSize(6)
 
-, m_useWeightPred             (false)
-, m_useWeightedBiPred         (false)
-, m_saoEnabledFlag            (false)
-, m_bTemporalIdNestingFlag    (false)
-, m_scalingListEnabledFlag    (false)
-, m_virtualBoundariesEnabledFlag( 0 )
-, m_virtualBoundariesPresentFlag( 0 )
-, m_numVerVirtualBoundaries(0)
-, m_numHorVirtualBoundaries(0)
-, m_generalHrdParametersPresentFlag(false)
-, m_fieldSeqFlag              (false)
-, m_vuiParametersPresentFlag  (false)
-, m_vuiParameters             ()
-, m_wrapAroundEnabledFlag     (false)
-, m_IBCFlag                   (  0)
-, m_PLTMode                   (  0)
-, m_lmcsEnabled               (false)
-, m_AMVREnabledFlag                       ( false )
-, m_LMChroma                  ( false )
-, m_horCollocatedChromaFlag   ( true )
-, m_verCollocatedChromaFlag   ( false )
-, m_LFNST                     ( false )
-, m_Affine                    ( false )
-, m_AffineType                ( false )
-, m_PROF                      ( false )
-, m_ciip                   ( false )
-, m_Geo                       ( false )
-#if LUMA_ADAPTIVE_DEBLOCKING_FILTER_QP_OFFSET
-, m_LadfEnabled               ( false )
-, m_LadfNumIntervals          ( 0 )
-, m_LadfQpOffset              { 0 }
-, m_LadfIntervalLowerBound    { 0 }
-#endif
-, m_MRL                       ( false )
-, m_MIP                       ( false )
-, m_GDREnabledFlag            ( true )
-, m_SubLayerCbpParametersPresentFlag ( true )
-, m_rprEnabledFlag            ( false )
-, m_resChangeInClvsEnabledFlag ( false )
-, m_maxNumMergeCand(MRG_MAX_NUM_CANDS)
-, m_maxNumAffineMergeCand(AFFINE_MRG_MAX_NUM_CANDS)
-, m_maxNumIBCMergeCand(IBC_MRG_MAX_NUM_CANDS)
-, m_maxNumGeoCand(0)
-, m_scalingMatrixAlternativeColourSpaceDisabledFlag( false )
-, m_scalingMatrixDesignatedColourSpaceFlag( true )
-, m_disableScalingMatrixForLfnstBlks( true)
+  , m_useWeightPred(false)
+  , m_useWeightedBiPred(false)
+  , m_saoEnabledFlag(false)
+  , m_temporalIdNestingFlag(false)
+  , m_scalingListEnabledFlag(false)
+  , m_virtualBoundariesEnabledFlag(0)
+  , m_virtualBoundariesPresentFlag(0)
+  , m_numVerVirtualBoundaries(0)
+  , m_numHorVirtualBoundaries(0)
+  , m_generalHrdParametersPresentFlag(false)
+  , m_fieldSeqFlag(false)
+  , m_vuiParametersPresentFlag(false)
+  , m_vuiParameters()
+  , m_wrapAroundEnabledFlag(false)
+  , m_IBCFlag(0)
+  , m_PLTMode(0)
+  , m_lmcsEnabled(false)
+  , m_AMVREnabledFlag(false)
+  , m_LMChroma(false)
+  , m_horCollocatedChromaFlag(true)
+  , m_verCollocatedChromaFlag(false)
+  , m_LFNST(false)
+  , m_Affine(false)
+  , m_AffineType(false)
+  , m_PROF(false)
+  , m_ciip(false)
+  , m_Geo(false)
+  , m_LadfEnabled(false)
+  , m_LadfNumIntervals(0)
+  , m_LadfQpOffset{ 0 }
+  , m_LadfIntervalLowerBound{ 0 }
+  , m_MRL(false)
+  , m_MIP(false)
+  , m_GDREnabledFlag(true)
+  , m_SubLayerCbpParametersPresentFlag(true)
+  , m_rprEnabledFlag(false)
+  , m_resChangeInClvsEnabledFlag(false)
+  , m_maxNumMergeCand(MRG_MAX_NUM_CANDS)
+  , m_maxNumAffineMergeCand(AFFINE_MRG_MAX_NUM_CANDS)
+  , m_maxNumIBCMergeCand(IBC_MRG_MAX_NUM_CANDS)
+  , m_maxNumGeoCand(0)
+  , m_scalingMatrixAlternativeColourSpaceDisabledFlag(false)
+  , m_scalingMatrixDesignatedColourSpaceFlag(true)
+  , m_disableScalingMatrixForLfnstBlks(true)
 {
   for(int ch=0; ch<MAX_NUM_CHANNEL_TYPE; ch++)
   {
@@ -3150,12 +3185,12 @@ SubPic::~SubPic()
 }
 
 PPS::PPS()
-  : m_PPSId(0)
-  , m_SPSId(0)
+  : m_ppsId(0)
+  , m_spsId(0)
   , m_picInitQPMinus26(0)
   , m_useDQP(false)
   , m_usePPSChromaTool(false)
-  , m_bSliceChromaQpFlag(false)
+  , m_sliceChromaQpFlag(false)
   , m_chromaCbQpOffset(0)
   , m_chromaCrQpOffset(0)
   , m_chromaCbCrQpOffset(0)
@@ -3199,9 +3234,11 @@ PPS::PPS()
   , m_wrapAroundOffset(0)
   , pcv(nullptr)
 {
-  m_ChromaQpAdjTableIncludingNullEntry[0].u.comp.CbOffset = 0; // Array includes entry [0] for the null offset used when cu_chroma_qp_offset_flag=0. This is initialised here and never subsequently changed.
-  m_ChromaQpAdjTableIncludingNullEntry[0].u.comp.CrOffset = 0;
-  m_ChromaQpAdjTableIncludingNullEntry[0].u.comp.JointCbCrOffset = 0;
+  // Array includes entry [0] for the null offset used when cu_chroma_qp_offset_flag=0. This is initialised here
+  // and never subsequently changed.
+  m_chromaQpAdjTableIncludingNullEntry[0].u.comp.cbOffset        = 0;
+  m_chromaQpAdjTableIncludingNullEntry[0].u.comp.crOffset        = 0;
+  m_chromaQpAdjTableIncludingNullEntry[0].u.comp.jointCbCrOffset = 0;
   m_tileColWidth.clear();
   m_tileRowHeight.clear();
   m_tileColBd.clear();
@@ -3744,13 +3781,13 @@ APS::~APS()
 {
 }
 
-ReferencePictureList::ReferencePictureList( const bool interLayerPicPresentFlag )
+ReferencePictureList::ReferencePictureList(const bool interLayerPicPresentFlag)
   : m_numberOfShorttermPictures(0)
   , m_numberOfLongtermPictures(0)
   , m_numberOfActivePictures(MAX_INT)
-  , m_ltrp_in_slice_header_flag(0)
-  , m_interLayerPresentFlag( interLayerPicPresentFlag )
-  , m_numberOfInterLayerPictures( 0 )
+  , m_ltrpInSliceHeaderFlag(0)
+  , m_interLayerPresentFlag(interLayerPicPresentFlag)
+  , m_numberOfInterLayerPictures(0)
 {
   ::memset(m_isLongtermRefPic, 0, sizeof(m_isLongtermRefPic));
   ::memset(m_refPicIdentifier, 0, sizeof(m_refPicIdentifier));
@@ -3934,7 +3971,7 @@ void ScalingList::codePredScalingList(int* scalingList, const int* scalingListPr
   int deltaValue = 0;
   int matrixSize = (scalingListId < SCALING_LIST_1D_START_4x4) ? 2 : (scalingListId < SCALING_LIST_1D_START_8x8) ? 4 : 8;
   int coefNum = matrixSize*matrixSize;
-  ScanElement *scan = g_scanOrder[SCAN_UNGROUPED][SCAN_DIAG][gp_sizeIdxInfo->idxFrom(matrixSize)][gp_sizeIdxInfo->idxFrom(matrixSize)];
+  ScanElement *scan = g_scanOrder[SCAN_UNGROUPED][CoeffScanType::DIAG][gp_sizeIdxInfo->idxFrom(matrixSize)][gp_sizeIdxInfo->idxFrom(matrixSize)];
   int nextCoef = 0;
 
   int8_t data;
@@ -3975,7 +4012,7 @@ void ScalingList::codeScalingList(int* scalingList, int scalingListDC, int scali
 {
   int matrixSize = (scalingListId < SCALING_LIST_1D_START_4x4) ? 2 : (scalingListId < SCALING_LIST_1D_START_8x8) ? 4 : 8;
   int coefNum = matrixSize * matrixSize;
-  ScanElement *scan = g_scanOrder[SCAN_UNGROUPED][SCAN_DIAG][gp_sizeIdxInfo->idxFrom(matrixSize)][gp_sizeIdxInfo->idxFrom(matrixSize)];
+  ScanElement *scan = g_scanOrder[SCAN_UNGROUPED][CoeffScanType::DIAG][gp_sizeIdxInfo->idxFrom(matrixSize)][gp_sizeIdxInfo->idxFrom(matrixSize)];
   int nextCoef = SCALING_LIST_START_VALUE;
   int8_t data;
   const int *src = scalingList;
@@ -4094,7 +4131,7 @@ static void outputScalingListHelp(std::ostream &os)
     {
       if (!(((sizeIdc == SCALING_LIST_64x64) && (listIdc % (SCALING_LIST_NUM / SCALING_LIST_PRED_MODES) != 0)) || ((sizeIdc == SCALING_LIST_2x2) && (listIdc % (SCALING_LIST_NUM / SCALING_LIST_PRED_MODES) == 0))))
       {
-        os << "  " << MatrixType[sizeIdc][listIdc] << '\n';
+        os << "  " << matrixType[sizeIdc][listIdc] << '\n';
       }
     }
   }
@@ -4111,7 +4148,7 @@ void ScalingList::outputScalingLists(std::ostream &os) const
       if (!((sizeIdc== SCALING_LIST_64x64 && listIdc % (SCALING_LIST_NUM / SCALING_LIST_PRED_MODES) != 0) || (sizeIdc == SCALING_LIST_2x2 && listIdc < 4)))
       {
         const int *src = getScalingListAddress(scalingListId);
-        os << (MatrixType[sizeIdc][listIdc]) << " =\n  ";
+        os << (matrixType[sizeIdc][listIdc]) << " =\n  ";
         for(uint32_t y=0; y<size; y++)
         {
           for(uint32_t x=0; x<size; x++, src++)
@@ -4122,7 +4159,7 @@ void ScalingList::outputScalingLists(std::ostream &os) const
         }
         if(sizeIdc > SCALING_LIST_8x8)
         {
-          os << MatrixType_DC[sizeIdc][listIdc] << " = \n  " << std::setw(3) << getScalingListDC(scalingListId) << "\n";
+          os << matrixTypeDc[sizeIdc][listIdc] << " = \n  " << std::setw(3) << getScalingListDC(scalingListId) << "\n";
         }
         os << "\n";
         scalingListId++;
@@ -4174,18 +4211,19 @@ bool ScalingList::xParseScalingList(const std::string &fileName)
           while ((!feof(fp)) && (!found))
           {
             char *ret = fgets(line, LINE_SIZE, fp);
-            char *findNamePosition = ret == nullptr ? nullptr : strstr(line, MatrixType[sizeIdc][listIdc]);
+            char *findNamePosition = ret == nullptr ? nullptr : strstr(line, matrixType[sizeIdc][listIdc]);
             // This could be a match against the DC string as well, so verify it isn't
             if (findNamePosition != nullptr
-                && (MatrixType_DC[sizeIdc][listIdc] == nullptr
-                    || strstr(line, MatrixType_DC[sizeIdc][listIdc]) == nullptr))
+                && (matrixTypeDc[sizeIdc][listIdc] == nullptr
+                    || strstr(line, matrixTypeDc[sizeIdc][listIdc]) == nullptr))
             {
               found = true;
             }
           }
           if (!found)
           {
-            msg( ERROR, "Error: cannot find Matrix %s from scaling list file %s\n", MatrixType[sizeIdc][listIdc], fileName.c_str());
+            msg(ERROR, "Error: cannot find Matrix %s from scaling list file %s\n", matrixType[sizeIdc][listIdc],
+                fileName.c_str());
             return true;
 
           }
@@ -4195,12 +4233,16 @@ bool ScalingList::xParseScalingList(const std::string &fileName)
           int data;
           if (fscanf(fp, "%d,", &data)!=1)
           {
-            msg( ERROR, "Error: cannot read value #%d for Matrix %s from scaling list file %s at file position %ld\n", i, MatrixType[sizeIdc][listIdc], fileName.c_str(), ftell(fp));
+            msg(ERROR, "Error: cannot read value #%d for Matrix %s from scaling list file %s at file position %ld\n", i,
+                matrixType[sizeIdc][listIdc], fileName.c_str(), ftell(fp));
             return true;
           }
           if (data<0 || data>255)
           {
-            msg( ERROR, "Error: QMatrix entry #%d of value %d for Matrix %s from scaling list file %s at file position %ld is out of range (0 to 255)\n", i, data, MatrixType[sizeIdc][listIdc], fileName.c_str(), ftell(fp));
+            msg(ERROR,
+                "Error: QMatrix entry #%d of value %d for Matrix %s from scaling list file %s at file position %ld is "
+                "out of range (0 to 255)\n",
+                i, data, matrixType[sizeIdc][listIdc], fileName.c_str(), ftell(fp));
             return true;
           }
           src[i] = data;
@@ -4217,7 +4259,7 @@ bool ScalingList::xParseScalingList(const std::string &fileName)
             while ((!feof(fp)) && (!found))
             {
               char *ret = fgets(line, LINE_SIZE, fp);
-              char *findNamePosition = ret == nullptr ? nullptr : strstr(line, MatrixType_DC[sizeIdc][listIdc]);
+              char *findNamePosition = ret == nullptr ? nullptr : strstr(line, matrixTypeDc[sizeIdc][listIdc]);
               if (findNamePosition != nullptr)
               {
                 // This won't be a match against the non-DC string.
@@ -4226,19 +4268,24 @@ bool ScalingList::xParseScalingList(const std::string &fileName)
             }
             if (!found)
             {
-              msg( ERROR, "Error: cannot find DC Matrix %s from scaling list file %s\n", MatrixType_DC[sizeIdc][listIdc], fileName.c_str());
+              msg(ERROR, "Error: cannot find DC Matrix %s from scaling list file %s\n", matrixTypeDc[sizeIdc][listIdc],
+                  fileName.c_str());
               return true;
             }
           }
           int data;
           if (fscanf(fp, "%d,", &data)!=1)
           {
-            msg( ERROR, "Error: cannot read DC %s from scaling list file %s at file position %ld\n", MatrixType_DC[sizeIdc][listIdc], fileName.c_str(), ftell(fp));
+            msg(ERROR, "Error: cannot read DC %s from scaling list file %s at file position %ld\n",
+                matrixTypeDc[sizeIdc][listIdc], fileName.c_str(), ftell(fp));
             return true;
           }
           if (data<0 || data>255)
           {
-            msg( ERROR, "Error: DC value %d for Matrix %s from scaling list file %s at file position %ld is out of range (0 to 255)\n", data, MatrixType[sizeIdc][listIdc], fileName.c_str(), ftell(fp));
+            msg(ERROR,
+                "Error: DC value %d for Matrix %s from scaling list file %s at file position %ld is out of range (0 to "
+                "255)\n",
+                data, matrixType[sizeIdc][listIdc], fileName.c_str(), ftell(fp));
             return true;
           }
           //overwrite DC value when size of matrix is larger than 16x16
@@ -4805,10 +4852,6 @@ bool             operator == (const ProfileTierLevel& op1, const ProfileTierLeve
     return false;
   }
   if (op1.m_profileIdc != op2.m_profileIdc)
-  {
-    return false;
-  }
-  if (op1.m_numSubProfile != op2.m_numSubProfile)
   {
     return false;
   }

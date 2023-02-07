@@ -311,8 +311,8 @@ struct CodingUnit : public UnitArea
   int            affineType;
   bool           colorTransform;
   bool           geoFlag;
-  int            bdpcmMode;
-  int            bdpcmModeChroma;
+  BdpcmMode      bdpcmMode;
+  BdpcmMode      bdpcmModeChroma;
   uint8_t        imv;
   bool           rootCbf;
   uint8_t        sbtInfo;
@@ -334,7 +334,10 @@ struct CodingUnit : public UnitArea
   uint8_t        reusePLTSize[MAX_NUM_CHANNEL_TYPE];
   uint8_t        curPLTSize[MAX_NUM_CHANNEL_TYPE];
   Pel            curPLT[MAX_NUM_COMPONENT][MAXPLTSIZE];
-
+#if GREEN_METADATA_SEI_ENABLED
+  FeatureCounterStruct m_featureCounter;
+#endif
+  
   CodingUnit() : chType( CH_L ) { }
   CodingUnit(const UnitArea &unit);
   CodingUnit(const ChromaFormat _chromaFormat, const Area &area);
@@ -363,6 +366,8 @@ struct CodingUnit : public UnitArea
   const bool        isLocalSepTree() const;
   const bool        isConsInter() const { return modeType == MODE_TYPE_INTER; }
   const bool        isConsIntra() const { return modeType == MODE_TYPE_INTRA; }
+
+  BdpcmMode getBdpcmMode(const ComponentID compId) const { return isLuma(compId) ? bdpcmMode : bdpcmModeChroma; }
 };
 
 // ---------------------------------------------------------------------------
@@ -391,7 +396,7 @@ struct InterPredictionData
   uint8_t     mvpNum  [NUM_REF_PIC_LIST_01];
   Mv        mvd     [NUM_REF_PIC_LIST_01];
   Mv        mv      [NUM_REF_PIC_LIST_01];
-#if GDR_ENABLED 
+#if GDR_ENABLED
   bool      mvSolid[NUM_REF_PIC_LIST_01];
   bool      mvValid[NUM_REF_PIC_LIST_01];
   bool      mvpSolid[NUM_REF_PIC_LIST_01];

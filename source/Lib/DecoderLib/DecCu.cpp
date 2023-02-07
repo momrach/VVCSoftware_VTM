@@ -125,7 +125,8 @@ void DecCu::decompressCtu( CodingStructure& cs, const UnitArea& ctuArea )
           {
             for(int y = currCU.Y().y; y < currCU.Y().y + currCU.Y().height; y += vSize)
             {
-              m_pcInterPred->resetVPDUforIBC(cs.pcv->chrFormat, cs.slice->getSPS()->getMaxCUHeight(), vSize, x + g_IBCBufferSize / cs.slice->getSPS()->getMaxCUHeight() / 2, y);
+              m_pcInterPred->resetVPDUforIBC(cs.pcv->chrFormat, cs.slice->getSPS()->getMaxCUHeight(), vSize,
+                                             x + IBC_BUFFER_SIZE / cs.slice->getSPS()->getMaxCUHeight() / 2, y);
             }
           }
         }
@@ -626,17 +627,16 @@ void DecCu::xReconInter(CodingUnit &cu)
     const bool chroma = isChromaEnabled(cu.chromaFormat) && cu.Cb().valid();
     if (luma && (chroma || !isChromaEnabled(cu.chromaFormat)))
     {
-      m_pcInterPred->motionCompensation(cu);
+      m_pcInterPred->motionCompensateCu(cu, REF_PIC_LIST_X, true, true);
     }
     else
     {
-      m_pcInterPred->motionCompensation(cu, REF_PIC_LIST_0, luma, chroma);
+      m_pcInterPred->motionCompensateCu(cu, REF_PIC_LIST_0, luma, chroma);
     }
   }
   if (cu.Y().valid())
   {
-    bool isIbcSmallBlk = CU::isIBC(cu) && (cu.lwidth() * cu.lheight() <= 16);
-    CU::saveMotionInHMVP( cu, isIbcSmallBlk );
+    CU::saveMotionForHmvp(cu);
   }
 
   if (cu.firstPU->ciipFlag)

@@ -90,14 +90,14 @@ QpParam::QpParam(const int           qpy,
   }
   baseQp = Clip3( 0, MAX_QP+qpBdOffset, baseQp + dqp );
 
-  Qps[0] =baseQp;
+  qps[0] = baseQp;
   pers[0]=baseQp/6;
   rems[0]=baseQp%6;
 
   int baseQpTS = baseQp;
   baseQpTS = std::max(baseQpTS, 4 + 6 * internalMinusInputBitDepth);
 
-  Qps[1]  = baseQpTS;
+  qps[1]  = baseQpTS;
   pers[1] = baseQpTS / 6;
   rems[1] = baseQpTS % 6;
 }
@@ -153,7 +153,7 @@ void invResDPCM( const TransformUnit &tu, const ComponentID &compID, CoeffBuf &d
   const TCoeff* coef = &coeffs.buf[0];
   TCoeff* dst = &dstBuf.buf[0];
 
-  if( isLuma(compID) ? tu.cu->bdpcmMode == 1 : tu.cu->bdpcmModeChroma == 1)
+  if (tu.cu->getBdpcmMode(compID) == BdpcmMode::HOR)
   {
     for( int y = 0; y < hgt; y++ )
     {
@@ -193,7 +193,7 @@ void fwdResDPCM( TransformUnit &tu, const ComponentID &compID )
 
   TCoeff* coef = &coeffs.buf[0];
 
-  if( isLuma(compID) ? tu.cu->bdpcmMode == 1 : tu.cu->bdpcmModeChroma == 1)
+  if (tu.cu->getBdpcmMode(compID) == BdpcmMode::HOR)
   {
     for( int y = 0; y < hgt; y++ )
     {
@@ -377,7 +377,7 @@ void Quant::dequant(const TransformUnit &tu,
   const int             channelBitDepth    = sps->getBitDepth(toChannelType(compID));
 
   const TCoeff          *coef;
-  if ((tu.cu->bdpcmMode && isLuma(compID)) || ( tu.cu->bdpcmModeChroma && isChroma(compID) ))
+  if (tu.cu->getBdpcmMode(compID) != BdpcmMode::NONE)
   {
     invResDPCM( tu, compID, dstCoeff );
     coef = piCoef;
@@ -753,7 +753,7 @@ void Quant::processScalingListEnc( int *coeff, int *quantcoeff, int quantScales,
     {
       for (uint32_t i = 0; i<width; i++)
       {
-        if (j >= JVET_C0024_ZERO_OUT_TH || i >= JVET_C0024_ZERO_OUT_TH)
+        if (j >= MAX_NONZERO_TU_SIZE || i >= MAX_NONZERO_TU_SIZE)
         {
           quantcoeff[j*width + i] = 0;
           continue;
@@ -807,7 +807,7 @@ void Quant::processScalingListDec( const int *coeff, int *dequantcoeff, int invQ
         int dequantCoeffLineSep = j * width;
         for (uint32_t i = 0; i < width; i++)
         {
-          if (i >= JVET_C0024_ZERO_OUT_TH || j >= JVET_C0024_ZERO_OUT_TH)
+          if (i >= MAX_NONZERO_TU_SIZE || j >= MAX_NONZERO_TU_SIZE)
           {
             dequantcoeff[dequantCoeffLineSep + i] = 0;
             continue;
@@ -824,7 +824,7 @@ void Quant::processScalingListDec( const int *coeff, int *dequantcoeff, int invQ
         int dequantCoeffLineSep = j * width;
         for (uint32_t i = 0; i < width; i++)
         {
-          if (i >= JVET_C0024_ZERO_OUT_TH || j >= JVET_C0024_ZERO_OUT_TH)
+          if (i >= MAX_NONZERO_TU_SIZE || j >= MAX_NONZERO_TU_SIZE)
           {
             dequantcoeff[dequantCoeffLineSep + i] = 0;
             continue;
@@ -941,7 +941,7 @@ void Quant::quant(TransformUnit &tu, const ComponentID &compID, const CCoeffBuf 
   const int  maxLog2TrDynamicRange = sps.getMaxLog2TrDynamicRange(toChannelType(compID));
 
   {
-    CoeffCodingContext cctx(tu, compID, tu.cs->slice->getSignDataHidingEnabledFlag());
+    CoeffCodingContext cctx(tu, compID, tu.cs->slice->getSignDataHidingEnabledFlag(), tu.cu->getBdpcmMode(compID));
     const TCoeff entropyCodingMinimum = -(1 << maxLog2TrDynamicRange);
     const TCoeff entropyCodingMaximum =  (1 << maxLog2TrDynamicRange) - 1;
 
@@ -978,7 +978,7 @@ void Quant::quant(TransformUnit &tu, const ComponentID &compID, const CCoeffBuf 
     const int maxNumberOfCoeffs = lfnstIdx > 0 ? ((( uiWidth == 4 && uiHeight == 4 ) || ( uiWidth == 8 && uiHeight == 8) ) ? 8 : 16) : piQCoef.area();
     memset( piQCoef.buf, 0, sizeof(TCoeff) * piQCoef.area() );
 
-    const ScanElement* scan = g_scanOrder[SCAN_GROUPED_4x4][SCAN_DIAG][gp_sizeIdxInfo->idxFrom(uiWidth)][gp_sizeIdxInfo->idxFrom(uiHeight)];
+    const ScanElement* scan = g_scanOrder[SCAN_GROUPED_4x4][CoeffScanType::DIAG][gp_sizeIdxInfo->idxFrom(uiWidth)][gp_sizeIdxInfo->idxFrom(uiHeight)];
 
     for (int uiScanPos = 0; uiScanPos < maxNumberOfCoeffs; uiScanPos++)
     {
@@ -996,7 +996,7 @@ void Quant::quant(TransformUnit &tu, const ComponentID &compID, const CCoeffBuf 
 
       piQCoef.buf[uiBlockPos] = Clip3<TCoeff>( entropyCodingMinimum, entropyCodingMaximum, quantisedCoefficient );
     } // for n
-    if ((tu.cu->bdpcmMode && isLuma(compID)) || (tu.cu->bdpcmModeChroma && isChroma(compID)) )
+    if (cctx.bdpcm() != BdpcmMode::NONE)
     {
       fwdResDPCM( tu, compID );
     }
@@ -1104,7 +1104,8 @@ void Quant::transformSkipQuantOneSample(TransformUnit &tu, const ComponentID &co
   */
   const int iQBits = QUANT_SHIFT + cQP.per(useTransformSkip) + (useTransformSkip ? 0 : iTransformShift);
   // QBits will be OK for any internal bit depth as the reduction in transform shift is balanced by an increase in Qp_per due to QpBDOffset
-  const int iAdd = int64_t(bUseHalfRoundingPoint ? 256 : (tu.cs->slice->isIRAP() ? 171 : 85)) << int64_t(iQBits - 9);
+  const int64_t iAdd = int64_t(bUseHalfRoundingPoint ? 256 : (tu.cs->slice->isIRAP() ? 171 : 85))
+                       << int64_t(iQBits - 9);
   TCoeff transformedCoefficient;
 
   // transform-skip

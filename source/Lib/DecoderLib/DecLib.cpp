@@ -199,23 +199,7 @@ bool tryDecodePicture( Picture* pcEncPic, const int expectedPoc, const std::stri
 
                   if (pic->cs->sps->getALFEnabledFlag())
                   {
-                    std::copy(pic->getAlfCtbFilterIndexVec().begin(), pic->getAlfCtbFilterIndexVec().end(),
-                              pcEncPic->getAlfCtbFilterIndexVec().begin());
-                    for (int compIdx = 0; compIdx < MAX_NUM_COMPONENT; compIdx++)
-                    {
-                      std::copy(pic->getAlfCtuEnableFlag()[compIdx].begin(), pic->getAlfCtuEnableFlag()[compIdx].end(),
-                                pcEncPic->getAlfCtuEnableFlag()[compIdx].begin());
-                    }
-                    pcEncPic->resizeAlfCtbFilterIndex(pic->cs->pcv->sizeInCtus);
-                    memcpy(pcEncPic->getAlfCtbFilterIndex(), pic->getAlfCtbFilterIndex(),
-                           sizeof(short) * pic->cs->pcv->sizeInCtus);
-
-                    std::copy(pic->getAlfCtuAlternative(COMPONENT_Cb).begin(),
-                              pic->getAlfCtuAlternative(COMPONENT_Cb).end(),
-                              pcEncPic->getAlfCtuAlternative(COMPONENT_Cb).begin());
-                    std::copy(pic->getAlfCtuAlternative(COMPONENT_Cr).begin(),
-                              pic->getAlfCtuAlternative(COMPONENT_Cr).end(),
-                              pcEncPic->getAlfCtuAlternative(COMPONENT_Cr).begin());
+                    pcEncPic->copyAlfData(*pic);
 
                     for (int i = 0; i < pic->slices.size(); i++)
                     {
@@ -406,6 +390,7 @@ DecLib::DecLib()
   : m_maxRefPicNum(0)
   , m_isFirstGeneralHrd(true)
   , m_prevGeneralHrdParams()
+  , m_latestDRAPPOC(MAX_INT)
   , m_associatedIRAPDecodingOrderNumber{ 0 }
   , m_decodingOrderCounter(0)
   , m_puCounter(0)
@@ -498,11 +483,10 @@ DecLib::DecLib()
 
 DecLib::~DecLib()
 {
-  while (!m_prefixSEINALUs.empty())
-  {
-    delete m_prefixSEINALUs.front();
-    m_prefixSEINALUs.pop_front();
-  }
+  resetAccessUnitSeiNalus();
+  resetPictureSeiNalus();
+  resetPrefixSeiNalus();
+
   if (m_sdiSEIInFirstAU != nullptr)
   {
     delete m_sdiSEIInFirstAU;
@@ -535,6 +519,12 @@ void DecLib::destroy()
   {
     delete m_dci;
     m_dci = nullptr;
+  }
+
+  if (m_opi)
+  {
+    delete m_opi;
+    m_opi = nullptr;
   }
 
   m_cSliceDecoder.destroy();
@@ -651,9 +641,9 @@ Picture* DecLib::xGetNewPicBuffer( const SPS &sps, const PPS &pps, const uint32_
     }
 #if GDR_ENABLED // picHeader should be deleted in case pcPic slot gets reused
     if (pcPic && pcPic->cs && pcPic->cs->picHeader)
-    {          
+    {
       delete pcPic->cs->picHeader;
-      pcPic->cs->picHeader = nullptr;    
+      pcPic->cs->picHeader = nullptr;
     }
 #endif
   }
@@ -697,6 +687,10 @@ void DecLib::executeLoopFilters()
     m_cReshaper.setRecReshaped(false);
     m_cSAO.setReshaper(&m_cReshaper);
   }
+#if GREEN_METADATA_SEI_ENABLED
+  FeatureCounterStruct initValues;
+  cs.m_featureCounter =  initValues;
+#endif
   // deblocking filter
   m_deblockingFilter.deblockingFilterPic( cs );
   CS::setRefinedMotionField(cs);
@@ -714,6 +708,11 @@ void DecLib::executeLoopFilters()
     m_cALF.ALFProcess(cs);
   }
 
+#if GREEN_METADATA_SEI_ENABLED
+  m_featureCounter.addSAO(cs.m_featureCounter);
+  m_featureCounter.addALF(cs.m_featureCounter);
+  m_featureCounter.addBoundaryStrengths(cs.m_featureCounter);
+#endif
   for (int i = 0; i < cs.pps->getNumSubPics() && m_targetSubPicIdx; i++)
   {
     // keep target subpic samples untouched, for other subpics mask their output sample value to 0
@@ -792,7 +791,11 @@ void DecLib::finishPicture(int &poc, PicList *&rpcListPic, MsgLevel msgl, bool a
 
   Slice*  pcSlice = m_pcPic->cs->slice;
   m_prevPicPOC = pcSlice->getPOC();
-
+#if GREEN_METADATA_SEI_ENABLED
+  m_featureCounter.height = m_pcPic->Y().height;
+  m_featureCounter.width = m_pcPic->Y().width;
+#endif
+  
   char c = (pcSlice->isIntra() ? 'I' : pcSlice->isInterP() ? 'P' : 'B');
   if (!m_pcPic->referenced)
   {
@@ -889,9 +892,9 @@ void DecLib::finishPicture(int &poc, PicList *&rpcListPic, MsgLevel msgl, bool a
   msg( msgl, "\n");
 
 #if JVET_J0090_MEMORY_BANDWITH_MEASURE
-    m_cacheModel.reportFrame();
-    m_cacheModel.accumulateFrame();
-    m_cacheModel.clear();
+  m_cacheModel.reportFrame();
+  m_cacheModel.accumulateFrame();
+  m_cacheModel.clear();
 #endif
 
   m_pcPic->neededForOutput = (pcSlice->getPicHeader()->getPicOutputFlag() ? true : false);
@@ -1724,7 +1727,7 @@ void DecLib::checkAPSInPictureUnit()
   }
 }
 
-void activateAPS(PicHeader* picHeader, Slice* pSlice, ParameterSetManager& parameterSetManager, APS** apss, APS* lmcsAPS, APS* scalingListAPS)
+void activateAPS(PicHeader* picHeader, Slice* pSlice, ParameterSetManager& parameterSetManager, APS** apss, APS*& lmcsAPS, APS*& scalingListAPS)
 {
   const SPS *sps = parameterSetManager.getSPS(picHeader->getSPSId());
   //luma APSs
@@ -1973,6 +1976,14 @@ void DecLib::xActivateParameterSets( const InputNALUnit nalu )
     APS* lmcsAPS = nullptr;
     APS* scalinglistAPS = nullptr;
     activateAPS(&m_picHeader, m_apcSlicePilot, m_parameterSetManager, apss, lmcsAPS, scalinglistAPS);
+
+    if (((vps != nullptr) && (vps->getVPSGeneralHrdParamsPresentFlag())) || (sps->getGeneralHrdParametersPresentFlag()))
+    {
+      const GeneralHrdParams *generalHrdParams = (sps->getGeneralHrdParametersPresentFlag()
+          ? sps->getGeneralHrdParameters()
+          : vps->getGeneralHrdParameters());
+      m_HRD.setGeneralHrdParameters(*generalHrdParams);
+    }
 
     xParsePrefixSEImessages();
 
@@ -2765,7 +2776,7 @@ bool DecLib::xDecodeSlice(InputNALUnit &nalu, int &iSkipFrame, int iPOCLastDispl
   }
   CHECK((sps->getVPSId() > 0) && (vps == 0), "Invalid VPS");
 
-  const ProfileTierLevel &profileTierLevel = sps->getPtlDpbHrdParamsPresentFlag()
+  const ProfileTierLevel &profileTierLevel = (vps == nullptr || vps->getNumLayersInOls(vps->m_targetOlsIdx) == 1)
     ? *sps->getProfileTierLevel()
     : vps->getProfileTierLevel(vps->getOlsPtlIdx(vps->m_targetOlsIdx));
 
@@ -3111,7 +3122,7 @@ bool DecLib::xDecodeSlice(InputNALUnit &nalu, int &iSkipFrame, int iPOCLastDispl
     pcSlice->getPic()->sliceSubpicIdx.clear();
   }
   pcSlice->getPic()->sliceSubpicIdx.push_back(pps->getSubPicIdxFromSubPicId(pcSlice->getSliceSubPicId()));
-  pcSlice->checkCRA(pcSlice->getRPL0(), pcSlice->getRPL1(), m_pocCRA[nalu.m_nuhLayerId], m_cListPic);
+  pcSlice->checkCRA(pcSlice->getRPL0(), pcSlice->getRPL1(), m_pocCRA[nalu.m_nuhLayerId], m_checkCRAFlags[nalu.m_nuhLayerId], m_cListPic);
   pcSlice->constructRefPicList(m_cListPic);
   pcSlice->setPrevGDRSubpicPOC(m_prevGDRSubpicPOC[nalu.m_nuhLayerId][currSubPicIdx]);
   pcSlice->setPrevIRAPSubpicPOC(m_prevIRAPSubpicPOC[nalu.m_nuhLayerId][currSubPicIdx]);
@@ -3253,9 +3264,10 @@ bool DecLib::xDecodeSlice(InputNALUnit &nalu, int &iSkipFrame, int iPOCLastDispl
   if (!drapSEIs.empty())
   {
     msg(NOTICE, "Dependent RAP indication SEI decoded\n");
+    m_latestDRAPPOC = pcSlice->getPOC();
     pcSlice->setDRAP(true);
-    pcSlice->setLatestDRAPPOC(pcSlice->getPOC());
   }
+  pcSlice->setLatestDRAPPOC(m_latestDRAPPOC);
   pcSlice->checkConformanceForDRAP(nalu.m_temporalId);
   if (pcSlice->isIntra())
   {
@@ -3424,9 +3436,15 @@ bool DecLib::xDecodeSlice(InputNALUnit &nalu, int &iSkipFrame, int iPOCLastDispl
     }
   }
 #endif // GDR_LEAK_TEST
+#if GREEN_METADATA_SEI_ENABLED
+  pcSlice->setFeatureCounter(this->m_featureCounter);
+#endif
   //  Decode a picture
   m_cSliceDecoder.decompressSlice( pcSlice, &( nalu.getBitstream() ), ( m_pcPic->poc == getDebugPOC() ? getDebugCTU() : -1 ) );
-
+#if GREEN_METADATA_SEI_ENABLED
+  this->m_featureCounter = pcSlice->getFeatureCounter();
+#endif
+  
   m_bFirstSliceInPicture = false;
   m_uiSliceSegmentIdx++;
 
@@ -3453,6 +3471,7 @@ void DecLib::updateAssociatedIRAP()
   {
     m_associatedIRAPDecodingOrderNumber[m_pcPic->layerId] = m_pcPic->getDecodingOrderNumber();
     m_pocCRA[m_pcPic->layerId] = m_pcPic->getPOC();
+    m_checkCRAFlags[m_pcPic->layerId].clear();
     m_associatedIRAPType[m_pcPic->layerId] = pictureType;
   }
 }
@@ -3685,6 +3704,7 @@ bool DecLib::decode(InputNALUnit& nalu, int& iSkipFrame, int& iPOCLastDisplay, i
   case NAL_UNIT_EOS:
     m_associatedIRAPType[nalu.m_nuhLayerId]            = NAL_UNIT_INVALID;
     m_pocCRA[nalu.m_nuhLayerId]                        = -MAX_INT;
+    m_checkCRAFlags[nalu.m_nuhLayerId].clear();
     m_prevGDRInSameLayerPOC[nalu.m_nuhLayerId]         = -MAX_INT;
     m_prevGDRInSameLayerRecoveryPOC[nalu.m_nuhLayerId] = -MAX_INT;
     std::fill_n(m_prevGDRSubpicPOC[nalu.m_nuhLayerId], MAX_NUM_SUB_PICS, -MAX_INT);
@@ -3814,6 +3834,7 @@ void DecLib::checkNalUnitConstraints( uint32_t naluType )
     xCheckNalUnitConstraintFlags( cInfo, naluType );
   }
 }
+
 void DecLib::xCheckNalUnitConstraintFlags( const ConstraintInfo *cInfo, uint32_t naluType )
 {
   if (cInfo != nullptr)
@@ -3840,6 +3861,7 @@ void DecLib::xCheckNalUnitConstraintFlags( const ConstraintInfo *cInfo, uint32_t
       "Non-conforming bitstream. no_aps_constraint_flag is equal to 1 but bitstream contains NAL unit of type APS_SUFFIX_NUT.");
   }
 }
+
 void DecLib::xCheckMixedNalUnit(Slice* pcSlice, SPS *sps, InputNALUnit &nalu)
 {
   if (pcSlice->getPPS()->getMixedNaluTypesInPicFlag())

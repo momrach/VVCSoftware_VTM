@@ -353,12 +353,6 @@ int IntraSearch::getNumTopRecons(PredictionUnit &pu, int lumaDirMode, bool isChr
 
   int numOfTopRecons = w;
 
-  static const int angTable[32] = { 0,    1,    2,    3,    4,    6,     8,   10,   12,   14,   16,   18,   20,   23,   26,   29,   32,   35,   39,  45,  51,  57,  64,  73,  86, 102, 128, 171, 256, 341, 512, 1024 };
-  static const int invAngTable[32] = {
-    0,   16384, 8192, 5461, 4096, 2731, 2048, 1638, 1365, 1170, 1024, 910, 819, 712, 630, 565,
-    512, 468,   420,  364,  321,  287,  256,  224,  191,  161,  128,  96,  64,  48,  32,  16
-  };   // (512 * 32) / Angle
-
   const int refIdx             = pu.multiRefIdx;
   const int predModeIntra      = getModifiedWideAngle(w, h, lumaDirMode);
   const int isModeVer          = predModeIntra >= DIA_IDX;
@@ -633,9 +627,6 @@ bool IntraSearch::estIntraPredLumaQT(CodingUnit &cu, Partitioner &partitioner, c
 
     int numModesForFullRD = g_intraModeNumFastUseMPM2D[logWidth - MIN_CU_LOG2][logHeight - MIN_CU_LOG2];
 
-#if INTRA_FULL_SEARCH
-    numModesForFullRD = numModesAvailable;
-#endif
 
     if (isSecondColorSpace)
     {
@@ -748,29 +739,13 @@ bool IntraSearch::estIntraPredLumaQT(CodingUnit &cu, Partitioner &partitioner, c
               DTRACE(g_trace_ctx, D_INTRA_COST, "IntraHAD: %u, %llu, %f (%d)\n", minSadHad, fracModeBits, cost, mode);
 
 #if GDR_ENABLED
-              if (isEncodeGdrClean)
-              {
-                if (isValidIntraPredLuma(pu, mode))
-                {
-                  updateCandList(ModeInfo(false, false, 0, NOT_INTRA_SUBPARTITIONS, mode), cost, rdModeList,
-                                 candCostList, numModesForFullRD);
-                  updateCandList(ModeInfo(false, false, 0, NOT_INTRA_SUBPARTITIONS, mode), double(minSadHad),
-                                 hadModeList, candHadList, numHadCand);
-                }
-              }
-              else
-              {
-                updateCandList(ModeInfo(false, false, 0, NOT_INTRA_SUBPARTITIONS, mode), cost, rdModeList, candCostList,
-                               numModesForFullRD);
-                updateCandList(ModeInfo(false, false, 0, NOT_INTRA_SUBPARTITIONS, mode), double(minSadHad), hadModeList,
-                               candHadList, numHadCand);
-              }
-#else
-              updateCandList(ModeInfo(false, false, 0, NOT_INTRA_SUBPARTITIONS, mode), cost, rdModeList, candCostList,
-                             numModesForFullRD);
-              updateCandList(ModeInfo(false, false, 0, NOT_INTRA_SUBPARTITIONS, mode), double(minSadHad), hadModeList,
-                             candHadList, numHadCand);
+              if (!isEncodeGdrClean || isValidIntraPredLuma(pu, mode))
 #endif
+              {
+                const ModeInfo mi(false, false, 0, NOT_INTRA_SUBPARTITIONS, mode);
+                updateCandList(mi, cost, rdModeList, candCostList, numModesForFullRD);
+                updateCandList(mi, double(minSadHad), hadModeList, candHadList, numHadCand);
+              }
             }
             if (!sps.getUseMIP() && lfnstSaveFlag)
             {
@@ -844,29 +819,13 @@ bool IntraSearch::estIntraPredLumaQT(CodingUnit &cu, Partitioner &partitioner, c
                     double cost = (double) minSadHad + (double) fracModeBits * sqrtLambdaForFirstPass;
 
 #if GDR_ENABLED
-                    if (isEncodeGdrClean)
-                    {
-                      if (isValidIntraPredLuma(pu, mode))
-                      {
-                        updateCandList(ModeInfo(false, false, 0, NOT_INTRA_SUBPARTITIONS, mode), cost, rdModeList,
-                                       candCostList, numModesForFullRD);
-                        updateCandList(ModeInfo(false, false, 0, NOT_INTRA_SUBPARTITIONS, mode), double(minSadHad),
-                                       hadModeList, candHadList, numHadCand);
-                      }
-                    }
-                    else
-                    {
-                      updateCandList(ModeInfo(false, false, 0, NOT_INTRA_SUBPARTITIONS, mode), cost, rdModeList,
-                                     candCostList, numModesForFullRD);
-                      updateCandList(ModeInfo(false, false, 0, NOT_INTRA_SUBPARTITIONS, mode), double(minSadHad),
-                                     hadModeList, candHadList, numHadCand);
-                    }
-#else
-                    updateCandList(ModeInfo(false, false, 0, NOT_INTRA_SUBPARTITIONS, mode), cost, rdModeList,
-                                   candCostList, numModesForFullRD);
-                    updateCandList(ModeInfo(false, false, 0, NOT_INTRA_SUBPARTITIONS, mode), double(minSadHad),
-                                   hadModeList, candHadList, numHadCand);
+                    if (!isEncodeGdrClean || isValidIntraPredLuma(pu, mode))
 #endif
+                    {
+                      const ModeInfo mi(false, false, 0, NOT_INTRA_SUBPARTITIONS, mode);
+                      updateCandList(mi, cost, rdModeList, candCostList, numModesForFullRD);
+                      updateCandList(mi, double(minSadHad), hadModeList, candHadList, numHadCand);
+                    }
 
                     satdChecked[mode] = true;
                   }
@@ -915,40 +874,22 @@ bool IntraSearch::estIntraPredLumaQT(CodingUnit &cu, Partitioner &partitioner, c
 
                   double cost = (double) minSadHad + (double) fracModeBits * sqrtLambdaForFirstPass;
 #if GDR_ENABLED
-                  if (isEncodeGdrClean)
-                  {
-                    if (isValidIntraPredLuma(pu, mode))
-                    {
-                      updateCandList(ModeInfo(false, false, multiRefIdx, NOT_INTRA_SUBPARTITIONS, mode), cost,
-                                     rdModeList, candCostList, numModesForFullRD);
-                      updateCandList(ModeInfo(false, false, multiRefIdx, NOT_INTRA_SUBPARTITIONS, mode),
-                                     double(minSadHad), hadModeList, candHadList, numHadCand);
-                    }
-                  }
-                  else
-                  {
-                    updateCandList(ModeInfo(false, false, multiRefIdx, NOT_INTRA_SUBPARTITIONS, mode), cost, rdModeList,
-                                   candCostList, numModesForFullRD);
-                    updateCandList(ModeInfo(false, false, multiRefIdx, NOT_INTRA_SUBPARTITIONS, mode),
-                                   double(minSadHad), hadModeList, candHadList, numHadCand);
-                  }
-#else
-                  updateCandList(ModeInfo(false, false, multiRefIdx, NOT_INTRA_SUBPARTITIONS, mode), cost, rdModeList,
-                                 candCostList, numModesForFullRD);
-                  updateCandList(ModeInfo(false, false, multiRefIdx, NOT_INTRA_SUBPARTITIONS, mode), double(minSadHad),
-                                 hadModeList, candHadList, numHadCand);
+                  if (!isEncodeGdrClean || isValidIntraPredLuma(pu, mode))
 #endif
+                  {
+                    const ModeInfo mi(false, false, multiRefIdx, NOT_INTRA_SUBPARTITIONS, mode);
+                    updateCandList(mi, cost, rdModeList, candCostList, numModesForFullRD);
+                    updateCandList(mi, double(minSadHad), hadModeList, candHadList, numHadCand);
+                  }
                 }
               }
             }
 #if GDR_ENABLED
             if (!isEncodeGdrClean)
+#endif
             {
               CHECKD(rdModeList.size() != numModesForFullRD, "Error: RD mode list size");
             }
-#else
-            CHECKD(rdModeList.size() != numModesForFullRD, "Error: RD mode list size");
-#endif
 
             if (lfnstSaveFlag && testMip
                 && !allowLfnstWithMip(cu.firstPU->lumaSize()))   // save a different set for the next run
@@ -1019,29 +960,13 @@ bool IntraSearch::estIntraPredLumaQT(CodingUnit &cu, Partitioner &partitioner, c
                        modeFull);
 
 #if GDR_ENABLED
-                if (isEncodeGdrClean)
-                {
-                  if (isValidIntraPredLuma(pu, mode))
-                  {
-                    updateCandList(ModeInfo(true, isTransposed, 0, NOT_INTRA_SUBPARTITIONS, mode), cost, rdModeList,
-                                   candCostList, numModesForFullRD + 1);
-                    updateCandList(ModeInfo(true, isTransposed, 0, NOT_INTRA_SUBPARTITIONS, mode),
-                                   0.8 * double(minSadHad), hadModeList, candHadList, numHadCand);
-                  }
-                }
-                else
-                {
-                  updateCandList(ModeInfo(true, isTransposed, 0, NOT_INTRA_SUBPARTITIONS, mode), cost, rdModeList,
-                                 candCostList, numModesForFullRD + 1);
-                  updateCandList(ModeInfo(true, isTransposed, 0, NOT_INTRA_SUBPARTITIONS, mode),
-                                 0.8 * double(minSadHad), hadModeList, candHadList, numHadCand);
-                }
-#else
-                updateCandList(ModeInfo(true, isTransposed, 0, NOT_INTRA_SUBPARTITIONS, mode), cost, rdModeList,
-                               candCostList, numModesForFullRD + 1);
-                updateCandList(ModeInfo(true, isTransposed, 0, NOT_INTRA_SUBPARTITIONS, mode), 0.8 * double(minSadHad),
-                               hadModeList, candHadList, numHadCand);
+                if (!isEncodeGdrClean || isValidIntraPredLuma(pu, mode))
 #endif
+                {
+                  const ModeInfo mi(true, isTransposed, 0, NOT_INTRA_SUBPARTITIONS, mode);
+                  updateCandList(mi, cost, rdModeList, candCostList, numModesForFullRD + 1);
+                  updateCandList(mi, 0.8 * double(minSadHad), hadModeList, candHadList, numHadCand);
+                }
               }
 
               const double thresholdHadCost = 1.0 + 1.4 / sqrt((double) (pu.lwidth() * pu.lheight()));
@@ -1099,23 +1024,15 @@ bool IntraSearch::estIntraPredLumaQT(CodingUnit &cu, Partitioner &partitioner, c
                 mostProbableModeIncluded |= (mostProbableMode == rdModeList[i]);
               }
 #if GDR_ENABLED
-              if (!isEncodeGdrClean)
-              {
-                if (!mostProbableModeIncluded)
-                {
-                  numModesForFullRD++;
-                  rdModeList.push_back(mostProbableMode);
-                  candCostList.push_back(0);
-                }
-              }
+              if (!isEncodeGdrClean && !mostProbableModeIncluded)
 #else
               if (!mostProbableModeIncluded)
+#endif
               {
                 numModesForFullRD++;
                 rdModeList.push_back(mostProbableMode);
                 candCostList.push_back(0);
               }
-#endif
             }
             if (saveDataForISP)
             {
@@ -1130,19 +1047,13 @@ bool IntraSearch::estIntraPredLumaQT(CodingUnit &cu, Partitioner &partitioner, c
                   mostProbableModeIncluded |= (mostProbableMode == m_ispCandListHor[i]);
                 }
 #if GDR_ENABLED
-                if (!isEncodeGdrClean)
-                {
-                  if (!mostProbableModeIncluded)
-                  {
-                    m_ispCandListHor.push_back(mostProbableMode);
-                  }
-                }
+                if (!isEncodeGdrClean && !mostProbableModeIncluded)
 #else
                 if (!mostProbableModeIncluded)
+#endif
                 {
                   m_ispCandListHor.push_back(mostProbableMode);
                 }
-#endif
               }
             }
           }
@@ -1189,12 +1100,10 @@ bool IntraSearch::estIntraPredLumaQT(CodingUnit &cu, Partitioner &partitioner, c
 
 #if GDR_ENABLED
       if (!isEncodeGdrClean)
+#endif
       {
         CHECK(numModesForFullRD != rdModeList.size(), "Inconsistent state!");
       }
-#else
-      CHECK(numModesForFullRD != rdModeList.size(), "Inconsistent state!");
-#endif
 
       // after this point, don't use numModesForFullRD
 
@@ -1262,6 +1171,7 @@ bool IntraSearch::estIntraPredLumaQT(CodingUnit &cu, Partitioner &partitioner, c
       // we reserve positions for ISP in the common full RD list
 #if GDR_ENABLED
       if (!isEncodeGdrClean)
+#endif
       {
         const int maxNumRDModesISP = sps.getUseLFNST() ? 16 * NUM_LFNST_NUM_PER_SET : 16;
         m_curIspLfnstIdx = 0;
@@ -1270,19 +1180,11 @@ bool IntraSearch::estIntraPredLumaQT(CodingUnit &cu, Partitioner &partitioner, c
           rdModeList.push_back(ModeInfo(false, false, 0, INTRA_SUBPARTITIONS_RESERVED, 0));
         }
       }
-#else
-      const int maxNumRDModesISP = sps.getUseLFNST() ? 16 * NUM_LFNST_NUM_PER_SET : 16;
-      m_curIspLfnstIdx = 0;
-      for (int i = 0; i < maxNumRDModesISP; i++)
-      {
-        rdModeList.push_back(ModeInfo(false, false, 0, INTRA_SUBPARTITIONS_RESERVED, 0));
-      }
-#endif
     }
 
     //===== check modes (using r-d costs) =====
     ModeInfo       bestPuMode;
-    int            bestBDPCMMode = 0;
+    BdpcmMode      bestBDPCMMode    = BdpcmMode::NONE;
     double         bestCostNonBDPCM = MAX_DOUBLE;
 
     CodingStructure *csTemp = m_pTempCS[gp_sizeIdxInfo->idxFrom( cu.lwidth() )][gp_sizeIdxInfo->idxFrom( cu.lheight() )];
@@ -1314,17 +1216,19 @@ bool IntraSearch::estIntraPredLumaQT(CodingUnit &cu, Partitioner &partitioner, c
         continue;
       }
 
-      if (mode < 0 || (isSecondColorSpace && m_savedBDPCMModeFirstColorSpace[m_savedRdModeIdx][mode]))
+      if (mode < 0
+          || (isSecondColorSpace && m_savedBDPCMModeFirstColorSpace[m_savedRdModeIdx][mode] != BdpcmMode::NONE))
       {
-        cu.bdpcmMode = mode < 0 ? -mode : m_savedBDPCMModeFirstColorSpace[m_savedRdModeIdx][mode];
-        orgMode      = ModeInfo(false, false, 0, NOT_INTRA_SUBPARTITIONS, cu.bdpcmMode == 2 ? VER_IDX : HOR_IDX);
+        cu.bdpcmMode = mode < 0 ? BdpcmMode(-mode) : m_savedBDPCMModeFirstColorSpace[m_savedRdModeIdx][mode];
+        orgMode =
+          ModeInfo(false, false, 0, NOT_INTRA_SUBPARTITIONS, cu.bdpcmMode == BdpcmMode::VER ? VER_IDX : HOR_IDX);
       }
       else
       {
-        cu.bdpcmMode = 0;
+        cu.bdpcmMode = BdpcmMode::NONE;
         orgMode      = rdModeList[mode];
       }
-      if (!cu.bdpcmMode && rdModeList[mode].ispMod == INTRA_SUBPARTITIONS_RESERVED)
+      if (cu.bdpcmMode == BdpcmMode::NONE && rdModeList[mode].ispMod == INTRA_SUBPARTITIONS_RESERVED)
       {
         if (mode == numNonISPModes)   // the list needs to be sorted only once
         {
@@ -1397,7 +1301,8 @@ bool IntraSearch::estIntraPredLumaQT(CodingUnit &cu, Partitioner &partitioner, c
         }
       }
 
-      if (!cu.ispMode && !cu.mtsFlag && !cu.lfnstIdx && !cu.bdpcmMode && !pu.multiRefIdx && !cu.mipFlag && testISP)
+      if (!cu.ispMode && !cu.mtsFlag && !cu.lfnstIdx && cu.bdpcmMode == BdpcmMode::NONE && !pu.multiRefIdx
+          && !cu.mipFlag && testISP)
       {
         m_regIntraRDListWithCosts.push_back(
           ModeInfoWithCost(cu.mipFlag, pu.mipTransposedFlag, pu.multiRefIdx, cu.ispMode, orgMode.modeId, csTemp->cost));
@@ -1458,7 +1363,7 @@ bool IntraSearch::estIntraPredLumaQT(CodingUnit &cu, Partitioner &partitioner, c
             m_modeCtrl->setMtsFirstPassNoIspCost(csBest->cost);
           }
         }
-        if( !cu.ispMode && !cu.bdpcmMode && csBest->cost < bestCostNonBDPCM )
+        if (!cu.ispMode && cu.bdpcmMode == BdpcmMode::NONE && csBest->cost < bestCostNonBDPCM)
         {
           bestCostNonBDPCM = csBest->cost;
         }
@@ -1551,7 +1456,7 @@ void IntraSearch::estIntraPredChromaQT( CodingUnit &cu, Partitioner &partitioner
     uint32_t   bestMode      = 0;
     Distortion bestDist      = 0;
     double     bestCost      = MAX_DOUBLE;
-    int32_t    bestBDPCMMode = 0;
+    BdpcmMode  bestBDPCMMode = BdpcmMode::NONE;
 
     //----- init mode list ----
     {
@@ -1593,7 +1498,8 @@ void IntraSearch::estIntraPredChromaQT( CodingUnit &cu, Partitioner &partitioner
         }
       }
 
-      std::vector<TransformUnit*> orgTUs;
+      auto &orgTUs = m_orgTUs;
+      orgTUs.clear();
 
       if( lumaUsesISP )
       {
@@ -1734,14 +1640,14 @@ void IntraSearch::estIntraPredChromaQT( CodingUnit &cu, Partitioner &partitioner
 
         if (mode < 0)
         {
-          cu.bdpcmModeChroma = -mode;
-          chromaIntraMode    = cu.bdpcmModeChroma == 2 ? chromaCandModes[1] : chromaCandModes[2];
+          cu.bdpcmModeChroma = BdpcmMode(-mode);
+          chromaIntraMode    = cu.bdpcmModeChroma == BdpcmMode::VER ? chromaCandModes[1] : chromaCandModes[2];
         }
         else
         {
           chromaIntraMode = chromaCandModes[mode];
 
-          cu.bdpcmModeChroma = 0;
+          cu.bdpcmModeChroma = BdpcmMode::NONE;
           if( PU::isLMCMode( chromaIntraMode ) && ( !PU::isLMCModeEnabled( pu, chromaIntraMode ) || cu.slice->getDisableLmChromaCheck() ) )
           {
             continue;
@@ -1932,7 +1838,9 @@ void IntraSearch::PLTSearch(CodingStructure &cs, Partitioner& partitioner, Compo
       if (idxExist[curIdx])
       {
         for (int comp = compBeginTmp; comp < (compBeginTmp + numCompTmp); comp++)
+        {
           curPLTtmp[comp][curPLTtmpIdx] = cu.curPLT[comp][curIdx];
+        }
 
         // Update reuse flags
         if (curIdx < cu.reusePLTSize[compBegin])
@@ -2232,7 +2140,7 @@ void IntraSearch::deriveIndexMap(CodingStructure &cs, Partitioner &partitioner, 
   int   total     = height*width;
   Pel  *runIndex = tu.getPLTIndex(compBegin);
   bool *runType  = tu.getRunTypes(compBegin);
-  m_scanOrder = g_scanOrder[SCAN_UNGROUPED][pltScanMode ? SCAN_TRAV_VER : SCAN_TRAV_HOR][gp_sizeIdxInfo->idxFrom(width)][gp_sizeIdxInfo->idxFrom(height)];
+  m_scanOrder = g_scanOrder[SCAN_UNGROUPED][pltScanMode ? CoeffScanType::TRAV_VER : CoeffScanType::TRAV_HOR][gp_sizeIdxInfo->idxFrom(width)][gp_sizeIdxInfo->idxFrom(height)];
 // Trellis initialization
   for (int i = 0; i < 2; i++)
   {
@@ -3090,8 +2998,8 @@ void IntraSearch::xEncSubdivCbfQT(CodingStructure &cs, Partitioner &partitioner,
         if (currDepth == 0 || TU::getCbfAtDepth(currTU, compID, currDepth - 1) || chromaCbfISP)
         {
           const bool prevCbf = (compID == COMPONENT_Cr ? TU::getCbfAtDepth(currTU, COMPONENT_Cb, currDepth) : false);
-          m_CABACEstimator->cbf_comp(cs, TU::getCbfAtDepth(currTU, compID, currDepth), currArea.blocks[compID],
-                                     cbfDepth, prevCbf);
+          m_CABACEstimator->cbf_comp(TU::getCbfAtDepth(currTU, compID, currDepth), currArea.blocks[compID], cbfDepth,
+                                     prevCbf, false, currCU.getBdpcmMode(compID));
         }
       }
     }
@@ -3151,7 +3059,8 @@ void IntraSearch::xEncSubdivCbfQT(CodingStructure &cs, Partitioner &partitioner,
       }
       if( !lastCbfIsInferred )
       {
-        m_CABACEstimator->cbf_comp( cs, TU::getCbfAtDepth( currTU, COMPONENT_Y, currDepth ), currTU.Y(), currTU.depth, previousCbf, currCU.ispMode );
+        m_CABACEstimator->cbf_comp(TU::getCbfAtDepth(currTU, COMPONENT_Y, currDepth), currTU.Y(), currTU.depth,
+                                   previousCbf, currCU.ispMode, currCU.getBdpcmMode(COMPONENT_Y));
       }
     }
   }
@@ -3195,7 +3104,8 @@ void IntraSearch::xEncCoeffQT( CodingStructure &cs, Partitioner &partitioner, co
     {
       if (compID == COMPONENT_Cr)
       {
-        const int cbfMask = (TU::getCbf(currTU, COMPONENT_Cb) ? 2 : 0) + (TU::getCbf(currTU, COMPONENT_Cr) ? 1 : 0);
+        const int cbfMask =
+          (TU::getCbf(currTU, COMPONENT_Cb) ? CBF_MASK_CB : 0) + (TU::getCbf(currTU, COMPONENT_Cr) ? CBF_MASK_CR : 0);
         m_CABACEstimator->joint_cb_cr(currTU, cbfMask);
       }
       if (TU::getCbf(currTU, compID))
@@ -3263,7 +3173,8 @@ uint64_t IntraSearch::xGetIntraFracBitsQTSingleChromaComponent( CodingStructure 
 
   //cbf coding
   const bool prevCbf = ( compID == COMPONENT_Cr ? TU::getCbfAtDepth( currTU, COMPONENT_Cb, partitioner.currTrDepth ) : false );
-  m_CABACEstimator->cbf_comp( cs, TU::getCbfAtDepth( currTU, compID, partitioner.currTrDepth ), currArea.blocks[compID], partitioner.currTrDepth - 1, prevCbf );
+  m_CABACEstimator->cbf_comp(TU::getCbfAtDepth(currTU, compID, partitioner.currTrDepth), currArea.blocks[compID],
+                             partitioner.currTrDepth - 1, prevCbf, false, currTU.cu->getBdpcmMode(compID));
   //coeffs coding and cross comp coding
   if( TU::getCbf( currTU, compID ) )
   {
@@ -3278,22 +3189,27 @@ uint64_t IntraSearch::xGetIntraFracBitsQTChroma(TransformUnit& currTU, const Com
 {
   m_CABACEstimator->resetBits();
   // Include Cbf and jointCbCr flags here as we make decisions across components
-  CodingStructure &cs = *currTU.cs;
 
   if ( currTU.jointCbCr )
   {
-    const int cbfMask = ( TU::getCbf( currTU, COMPONENT_Cb ) ? 2 : 0 ) + ( TU::getCbf( currTU, COMPONENT_Cr ) ? 1 : 0 );
-    m_CABACEstimator->cbf_comp( cs, cbfMask>>1, currTU.blocks[ COMPONENT_Cb ], currTU.depth, false );
-    m_CABACEstimator->cbf_comp( cs, cbfMask &1, currTU.blocks[ COMPONENT_Cr ], currTU.depth, cbfMask>>1 );
-    if( cbfMask )
+    const bool cbfMaskCb = TU::getCbf(currTU, COMPONENT_Cb);
+    const bool cbfMaskCr = TU::getCbf(currTU, COMPONENT_Cr);
+    const int  cbfMask   = (cbfMaskCb ? CBF_MASK_CB : 0) + (cbfMaskCr ? CBF_MASK_CR : 0);
+
+    m_CABACEstimator->cbf_comp(cbfMaskCb, currTU.blocks[COMPONENT_Cb], currTU.depth, false, false,
+                               currTU.cu->getBdpcmMode(COMPONENT_Cb));
+    m_CABACEstimator->cbf_comp(cbfMaskCr, currTU.blocks[COMPONENT_Cr], currTU.depth, cbfMaskCb, false,
+                               currTU.cu->getBdpcmMode(COMPONENT_Cr));
+
+    if (cbfMask != 0)
     {
       m_CABACEstimator->joint_cb_cr( currTU, cbfMask );
     }
-    if( cbfMask >> 1 )
+    if (cbfMaskCb)
     {
       m_CABACEstimator->residual_coding( currTU, COMPONENT_Cb );
     }
-    if( cbfMask & 1 )
+    if (cbfMaskCr)
     {
       m_CABACEstimator->residual_coding( currTU, COMPONENT_Cr );
     }
@@ -3302,14 +3218,16 @@ uint64_t IntraSearch::xGetIntraFracBitsQTChroma(TransformUnit& currTU, const Com
   {
     if ( compID == COMPONENT_Cb )
     {
-      m_CABACEstimator->cbf_comp( cs, TU::getCbf( currTU, compID ), currTU.blocks[ compID ], currTU.depth, false );
+      m_CABACEstimator->cbf_comp(TU::getCbf(currTU, compID), currTU.blocks[compID], currTU.depth, false, false,
+                                 currTU.cu->getBdpcmMode(compID));
     }
     else
     {
       const bool cbCbf    = TU::getCbf( currTU, COMPONENT_Cb );
       const bool crCbf    = TU::getCbf( currTU, compID );
-      const int  cbfMask  = ( cbCbf ? 2 : 0 ) + ( crCbf ? 1 : 0 );
-      m_CABACEstimator->cbf_comp( cs, crCbf, currTU.blocks[ compID ], currTU.depth, cbCbf );
+      const int  cbfMask  = (cbCbf ? CBF_MASK_CB : 0) + (crCbf ? CBF_MASK_CR : 0);
+      m_CABACEstimator->cbf_comp(crCbf, currTU.blocks[compID], currTU.depth, cbCbf, false,
+                                 currTU.cu->getBdpcmMode(compID));
       m_CABACEstimator->joint_cb_cr( currTU, cbfMask );
     }
   }
@@ -3382,7 +3300,7 @@ void IntraSearch::xIntraCodingTUBlock(TransformUnit &tu, const ComponentID &comp
       }
 
       //===== get prediction signal =====
-      if (compID != COMPONENT_Y && !tu.cu->bdpcmModeChroma && PU::isLMCMode(chFinalMode))
+      if (compID != COMPONENT_Y && tu.cu->bdpcmModeChroma == BdpcmMode::NONE && PU::isLMCMode(chFinalMode))
       {
         xGetLumaRecPixels( pu, area );
         predIntraChromaLM(compID, piPred, pu, area, chFinalMode);
@@ -3500,7 +3418,8 @@ void IntraSearch::xIntraCodingTUBlock(TransformUnit &tu, const ComponentID &comp
       m_pcTrQuant->transformNxN(tu, compID, cQP, *trModes, m_pcEncCfg->getMTSIntraMaxCand());
       tu.mtsIdx[compID] = trModes->at(0).first;
     }
-    if (!(m_pcEncCfg->getCostMode() == COST_LOSSLESS_CODING && slice.isLossless() && tu.mtsIdx[compID] == 0) || tu.cu->bdpcmMode != 0)
+    if (!(m_pcEncCfg->getCostMode() == COST_LOSSLESS_CODING && slice.isLossless() && tu.mtsIdx[compID] == 0)
+        || tu.cu->bdpcmMode != BdpcmMode::NONE)
     {
       m_pcTrQuant->transformNxN(tu, compID, cQP, absSum, m_CABACEstimator->getCtx(), loadTr);
     }
@@ -3514,8 +3433,8 @@ void IntraSearch::xIntraCodingTUBlock(TransformUnit &tu, const ComponentID &comp
       dist = MAX_INT;
       return;
     }
-    if ((m_pcEncCfg->getCostMode() == COST_LOSSLESS_CODING && slice.isLossless() && tu.mtsIdx[compID] == 0)
-        && 0 == tu.cu->bdpcmMode)
+    if (m_pcEncCfg->getCostMode() == COST_LOSSLESS_CODING && slice.isLossless() && tu.mtsIdx[compID] == 0
+        && BdpcmMode::NONE == tu.cu->bdpcmMode)
     {
       absSum = 0;
       tu.getCoeffs(compID).fill(0);
@@ -3534,8 +3453,9 @@ void IntraSearch::xIntraCodingTUBlock(TransformUnit &tu, const ComponentID &comp
   }
   else // chroma
   {
-    int         codedCbfMask  = 0;
-    ComponentID codeCompId    = (tu.jointCbCr ? (tu.jointCbCr >> 1 ? COMPONENT_Cb : COMPONENT_Cr) : compID);
+    ComponentID codeCompId =
+      tu.jointCbCr != 0 ? ((tu.jointCbCr & CBF_MASK_CB) != 0 ? COMPONENT_Cb : COMPONENT_Cr) : compID;
+
     const QpParam qpCbCr(tu, codeCompId);
 
     if( tu.jointCbCr )
@@ -3557,11 +3477,13 @@ void IntraSearch::xIntraCodingTUBlock(TransformUnit &tu, const ComponentID &comp
       }
     }
     // encoder bugfix: Set loadTr to aovid redundant transform process
-    if (!(m_pcEncCfg->getCostMode() == COST_LOSSLESS_CODING && slice.isLossless() && tu.mtsIdx[compID] == 0) || tu.cu->bdpcmModeChroma != 0)
+    if (!(m_pcEncCfg->getCostMode() == COST_LOSSLESS_CODING && slice.isLossless() && tu.mtsIdx[compID] == 0)
+        || tu.cu->bdpcmModeChroma != BdpcmMode::NONE)
     {
       m_pcTrQuant->transformNxN(tu, codeCompId, qpCbCr, absSum, m_CABACEstimator->getCtx(), loadTr);
     }
-    if ((m_pcEncCfg->getCostMode() == COST_LOSSLESS_CODING && slice.isLossless() && tu.mtsIdx[compID] == 0) && 0 == tu.cu->bdpcmModeChroma)
+    if ((m_pcEncCfg->getCostMode() == COST_LOSSLESS_CODING && slice.isLossless() && tu.mtsIdx[compID] == 0)
+        && BdpcmMode::NONE == tu.cu->bdpcmModeChroma)
     {
       absSum = 0;
       tu.getCoeffs(compID).fill(0);
@@ -3570,10 +3492,13 @@ void IntraSearch::xIntraCodingTUBlock(TransformUnit &tu, const ComponentID &comp
 
     DTRACE(g_trace_ctx, D_TU_ABS_SUM, "%d: comp=%d, abssum=%d\n", DTRACE_GET_COUNTER(g_trace_ctx, D_TU_ABS_SUM),
            codeCompId, absSum);
+
+    int codedCbfMask = 0;
+
     if (absSum > 0)
     {
       m_pcTrQuant->invTransformNxN(tu, codeCompId, codeResi, qpCbCr);
-      codedCbfMask += ( codeCompId == COMPONENT_Cb ? 2 : 1 );
+      codedCbfMask += codeCompId == COMPONENT_Cb ? CBF_MASK_CB : CBF_MASK_CR;
     }
     else
     {
@@ -3582,9 +3507,9 @@ void IntraSearch::xIntraCodingTUBlock(TransformUnit &tu, const ComponentID &comp
 
     if( tu.jointCbCr )
     {
-      if( tu.jointCbCr == 3 && codedCbfMask == 2 )
+      if (tu.jointCbCr == 3 && codedCbfMask == CBF_MASK_CB)
       {
-        codedCbfMask = 3;
+        codedCbfMask = CBF_MASK_CBCR;
         TU::setCbfAtDepth (tu, COMPONENT_Cr, tu.depth, true );
       }
       if( tu.jointCbCr != codedCbfMask )
@@ -3725,11 +3650,13 @@ void IntraSearch::xIntraCodingACTTUBlock(TransformUnit &tu, const ComponentID &c
       m_pcTrQuant->transformNxN(tu, compID, cQP, *trModes, m_pcEncCfg->getMTSIntraMaxCand());
       tu.mtsIdx[compID] = trModes->at(0).first;
     }
-    if (!(m_pcEncCfg->getCostMode() == COST_LOSSLESS_CODING && slice.isLossless() && tu.mtsIdx[compID] == 0) || tu.cu->bdpcmMode != 0)
+    if (!(m_pcEncCfg->getCostMode() == COST_LOSSLESS_CODING && slice.isLossless() && tu.mtsIdx[compID] == 0)
+        || tu.cu->bdpcmMode != BdpcmMode::NONE)
     {
       m_pcTrQuant->transformNxN(tu, compID, cQP, absSum, m_CABACEstimator->getCtx(), loadTr);
     }
-    if ((m_pcEncCfg->getCostMode() == COST_LOSSLESS_CODING && slice.isLossless() && tu.mtsIdx[compID] == 0) && tu.cu->bdpcmMode == 0)
+    if ((m_pcEncCfg->getCostMode() == COST_LOSSLESS_CODING && slice.isLossless() && tu.mtsIdx[compID] == 0)
+        && tu.cu->bdpcmMode == BdpcmMode::NONE)
     {
       absSum = 0;
       tu.getCoeffs(compID).fill(0);
@@ -3769,14 +3696,15 @@ void IntraSearch::xIntraCodingACTTUBlock(TransformUnit &tu, const ComponentID &c
         tu.mtsIdx[(codeCompId == COMPONENT_Cr) ? COMPONENT_Cb : COMPONENT_Cr] = MTS_DCT2_DCT2;
       }
     }
-    if (!(m_pcEncCfg->getCostMode() == COST_LOSSLESS_CODING && slice.isLossless() && tu.mtsIdx[codeCompId] == 0) || tu.cu->bdpcmModeChroma != 0)
+    if (!(m_pcEncCfg->getCostMode() == COST_LOSSLESS_CODING && slice.isLossless() && tu.mtsIdx[codeCompId] == 0)
+        || tu.cu->bdpcmModeChroma != BdpcmMode::NONE)
     {
       m_pcTrQuant->transformNxN(tu, codeCompId, qpCbCr, absSum, m_CABACEstimator->getCtx(), loadTr);
     }
     if (absSum > 0)
     {
       m_pcTrQuant->invTransformNxN(tu, codeCompId, codeResi, qpCbCr);
-      codedCbfMask += (codeCompId == COMPONENT_Cb ? 2 : 1);
+      codedCbfMask += codeCompId == COMPONENT_Cb ? CBF_MASK_CB : CBF_MASK_CR;
     }
     else
     {
@@ -3785,9 +3713,9 @@ void IntraSearch::xIntraCodingACTTUBlock(TransformUnit &tu, const ComponentID &c
 
     if (tu.jointCbCr)
     {
-      if (tu.jointCbCr == 3 && codedCbfMask == 2)
+      if (tu.jointCbCr == 3 && codedCbfMask == CBF_MASK_CB)
       {
-        codedCbfMask = 3;
+        codedCbfMask = CBF_MASK_CBCR;
         TU::setCbfAtDepth(tu, COMPONENT_Cr, tu.depth, true);
       }
       if (tu.jointCbCr != codedCbfMask)
@@ -3999,8 +3927,8 @@ bool IntraSearch::xRecurIntraCodingLumaQT( CodingStructure &cs, Partitioner &par
       if (m_pcEncCfg->getCostMode() == COST_LOSSLESS_CODING && slice.isLossless())
       {
         nNumTransformCands = 1;
-        CHECK(!tsAllowed && !cu.bdpcmMode, "transform skip should be enabled for LS");
-        if (cu.bdpcmMode)
+        CHECK(!tsAllowed && cu.bdpcmMode == BdpcmMode::NONE, "transform skip should be enabled for LS");
+        if (cu.bdpcmMode != BdpcmMode::NONE)
         {
           trModes.push_back(TrMode(0, true));
         }
@@ -4506,8 +4434,8 @@ bool IntraSearch::xRecurIntraCodingACTQT(CodingStructure &cs, Partitioner &parti
       if (lossless)
       {
         nNumTransformCands = 1;
-        CHECK(!tsAllowed && !cu.bdpcmMode, "transform skip should be enabled for LS");
-        if (cu.bdpcmMode)
+        CHECK(!tsAllowed && cu.bdpcmMode == BdpcmMode::NONE, "transform skip should be enabled for LS");
+        if (cu.bdpcmMode != BdpcmMode::NONE)
         {
           trModes.push_back(TrMode(0, true));
         }
@@ -4804,8 +4732,8 @@ bool IntraSearch::xRecurIntraCodingACTQT(CodingStructure &cs, Partitioner &parti
       if (lossless)
       {
         numTransformCands = 1;
-        CHECK(!tsAllowed && !cu.bdpcmModeChroma, "transform skip should be enabled for LS");
-        if (cu.bdpcmModeChroma)
+        CHECK(!tsAllowed && cu.bdpcmModeChroma == BdpcmMode::NONE, "transform skip should be enabled for LS");
+        if (cu.bdpcmModeChroma != BdpcmMode::NONE)
         {
           trModes.push_back(TrMode(0, true));
         }
@@ -4971,8 +4899,9 @@ bool IntraSearch::xRecurIntraCodingACTQT(CodingStructure &cs, Partitioner &parti
     {
       tu.jointCbCr = (uint8_t)cbfMask;
 
-      ComponentID codeCompId = ((cbfMask >> 1) ? COMPONENT_Cb : COMPONENT_Cr);
-      ComponentID otherCompId = ((codeCompId == COMPONENT_Cb) ? COMPONENT_Cr : COMPONENT_Cb);
+      ComponentID codeCompId  = (cbfMask & CBF_MASK_CB) != 0 ? COMPONENT_Cb : COMPONENT_Cr;
+      ComponentID otherCompId = codeCompId == COMPONENT_Cb ? COMPONENT_Cr : COMPONENT_Cb;
+
       bool        tsAllowed = TU::isTSAllowed(tu, codeCompId) && (m_pcEncCfg->getUseChromaTS()) && !cu.lfnstIdx;
       uint8_t     numTransformCands = 1 + (tsAllowed ? 1 : 0); // DCT + TS = 2 tests
       bool        cbfDCT2 = true;
@@ -5245,7 +5174,8 @@ ChromaCbfs IntraSearch::xRecurIntraChromaCodingQT( CodingStructure &cs, Partitio
     currTU.jointCbCr = 0;
 
     // Do predictions here to avoid repeating the "default0Save1Load2" stuff
-    int  predMode   = pu.cu->bdpcmModeChroma ? BDPCM_IDX : PU::getFinalIntraMode(pu, CHANNEL_TYPE_CHROMA);
+    int predMode =
+      pu.cu->bdpcmModeChroma != BdpcmMode::NONE ? BDPCM_IDX : PU::getFinalIntraMode(pu, CHANNEL_TYPE_CHROMA);
 
     PelBuf piPredCb = cs.getPredBuf(cbArea);
     PelBuf piPredCr = cs.getPredBuf(crArea);
@@ -5323,8 +5253,8 @@ ChromaCbfs IntraSearch::xRecurIntraChromaCodingQT( CodingStructure &cs, Partitio
       if (m_pcEncCfg->getCostMode() == COST_LOSSLESS_CODING && slice.isLossless())
       {
         nNumTransformCands = 1;
-        CHECK(!tsAllowed && !currTU.cu->bdpcmModeChroma, "transform skip should be enabled for LS");
-        if (currTU.cu->bdpcmModeChroma)
+        CHECK(!tsAllowed && currTU.cu->bdpcmModeChroma == BdpcmMode::NONE, "transform skip should be enabled for LS");
+        if (currTU.cu->bdpcmModeChroma != BdpcmMode::NONE)
         {
           trModes.push_back(TrMode(0, true));
         }
@@ -5361,7 +5291,7 @@ ChromaCbfs IntraSearch::xRecurIntraChromaCodingQT( CodingStructure &cs, Partitio
       {
         resiCb.copyFrom(orgResiCb[0]);
         resiCr.copyFrom(orgResiCr[0]);
-        currTU.mtsIdx[compID] = currTU.cu->bdpcmModeChroma ? MTS_SKIP : trModes[modeId].first;
+        currTU.mtsIdx[compID] = currTU.cu->bdpcmModeChroma != BdpcmMode::NONE ? MTS_SKIP : trModes[modeId].first;
 
         currModeId++;
 
@@ -5397,7 +5327,7 @@ ChromaCbfs IntraSearch::xRecurIntraChromaCodingQT( CodingStructure &cs, Partitio
           xIntraCodingTUBlock(currTU, compID, singleDistCTmp, default0Save1Load2);
         }
 
-        if (((currTU.mtsIdx[compID] == MTS_SKIP && !currTU.cu->bdpcmModeChroma)
+        if (((currTU.mtsIdx[compID] == MTS_SKIP && currTU.cu->bdpcmModeChroma == BdpcmMode::NONE)
              && !TU::getCbf(currTU, compID)))   // In order not to code TS flag when cbf is zero, the case for TS with
                                                 // cbf being zero is forbidden.
         {
@@ -5505,16 +5435,17 @@ ChromaCbfs IntraSearch::xRecurIntraChromaCodingQT( CodingStructure &cs, Partitio
                          (TU::getCbf(tmpTU, COMPONENT_Cr) && tmpTU.mtsIdx[COMPONENT_Cr] == MTS_SKIP && !TU::getCbf(tmpTU, COMPONENT_Cb)) ||
                          (TU::getCbf(tmpTU, COMPONENT_Cb) && tmpTU.mtsIdx[COMPONENT_Cb] == MTS_SKIP && TU::getCbf(tmpTU, COMPONENT_Cr) && tmpTU.mtsIdx[COMPONENT_Cr] == MTS_SKIP);
 
-      if (jointCbfMasksToTest.size() && currTU.cu->bdpcmModeChroma)
+      if (jointCbfMasksToTest.size() && currTU.cu->bdpcmModeChroma != BdpcmMode::NONE)
       {
         CHECK(!checkTSOnly || checkDCTOnly, "bdpcm only allows transform skip");
       }
       for( int cbfMask : jointCbfMasksToTest )
       {
+        currTU.jointCbCr = (uint8_t) cbfMask;
 
-        currTU.jointCbCr               = (uint8_t)cbfMask;
-        ComponentID codeCompId = ((currTU.jointCbCr >> 1) ? COMPONENT_Cb : COMPONENT_Cr);
-        ComponentID otherCompId = ((codeCompId == COMPONENT_Cb) ? COMPONENT_Cr : COMPONENT_Cb);
+        ComponentID codeCompId  = (cbfMask & CBF_MASK_CB) != 0 ? COMPONENT_Cb : COMPONENT_Cr;
+        ComponentID otherCompId = codeCompId == COMPONENT_Cb ? COMPONENT_Cr : COMPONENT_Cb;
+
         bool        tsAllowed = TU::isTSAllowed(currTU, codeCompId) && (m_pcEncCfg->getUseChromaTS()) && !currTU.cu->lfnstIdx;
         uint8_t     numTransformCands = 1 + (tsAllowed ? 1 : 0); // DCT + TS = 2 tests
         bool        cbfDCT2 = true;
@@ -5525,7 +5456,7 @@ ChromaCbfs IntraSearch::xRecurIntraChromaCodingQT( CodingStructure &cs, Partitio
           numTransformCands = 1;
         }
 
-        if (!checkTSOnly || currTU.cu->bdpcmModeChroma)
+        if (!checkTSOnly || currTU.cu->bdpcmModeChroma != BdpcmMode::NONE)
         {
           trModes.push_back(TrMode(0, true)); // DCT2
         }
@@ -5544,7 +5475,7 @@ ChromaCbfs IntraSearch::xRecurIntraChromaCodingQT( CodingStructure &cs, Partitio
             continue;
           }
           Distortion distTmp = 0;
-          currTU.mtsIdx[codeCompId] = currTU.cu->bdpcmModeChroma ? MTS_SKIP : trModes[modeId].first;
+          currTU.mtsIdx[codeCompId]  = currTU.cu->bdpcmModeChroma != BdpcmMode::NONE ? MTS_SKIP : trModes[modeId].first;
           currTU.mtsIdx[otherCompId] = MTS_DCT2_DCT2;
           m_CABACEstimator->getCtx() = ctxStartTU;
 
@@ -5727,7 +5658,9 @@ uint64_t IntraSearch::xFracModeBitsIntra(PredictionUnit &pu, const uint32_t &mod
   return m_CABACEstimator->getEstFracBits();
 }
 
-void IntraSearch::sortRdModeListFirstColorSpace(ModeInfo mode, double cost, char bdpcmMode, ModeInfo* rdModeList, double* rdCostList, char* bdpcmModeList, int& candNum)
+void IntraSearch::sortRdModeListFirstColorSpace(ModeInfo mode, double cost, const BdpcmMode bdpcmMode,
+                                                ModeInfo *rdModeList, double *rdCostList, BdpcmMode *bdpcmModeList,
+                                                int &candNum)
 {
   if (candNum == 0)
   {
@@ -5784,7 +5717,7 @@ void IntraSearch::invalidateBestRdModeFirstColorSpace()
     for (int j = 0; j < savedRdModeListSize; j++)
     {
       m_savedRdModeFirstColorSpace[i][j] = ModeInfo(false, false, 0, NOT_INTRA_SUBPARTITIONS, 0);
-      m_savedBDPCMModeFirstColorSpace[i][j] = 0;
+      m_savedBDPCMModeFirstColorSpace[i][j] = BdpcmMode::NONE;
       m_savedRdCostFirstColorSpace[i][j] = MAX_DOUBLE;
     }
   }
@@ -5857,7 +5790,10 @@ void IntraSearch::reduceHadCandList(static_vector<T, N>& candModeList, static_ve
       {
         tempRdModeList.push_back(mipMode);
         tempCandCostList.push_back(0);
-        if( fastMip ) break;
+        if (fastMip)
+        {
+          break;
+        }
       }
     }
   }
@@ -6172,7 +6108,7 @@ bool IntraSearch::xSortISPCandList(double bestCostSoFar, double bestNonISPCost, 
   m_ispCandListVer.clear();
 
   // we sort the normal intra modes according to their full RD costs
-  std::stable_sort(m_regIntraRDListWithCosts.begin(), m_regIntraRDListWithCosts.end(), ModeInfoWithCost::compareModeInfoWithCost);
+  std::stable_sort(m_regIntraRDListWithCosts.begin(), m_regIntraRDListWithCosts.end(), ModeInfoWithCost::compare);
 
   // we get the best angle from the regular intra list
   int bestNormalIntraAngle = -1;
@@ -6334,23 +6270,30 @@ bool IntraSearch::updateISPStatusFromRelCU( double bestNonISPCostCurrCu, ModeInf
   bestISPModeInRelCU = -1;
   if (m_modeCtrl->getRelatedCuIsValid())
   {
+    const IspPredModeVal ispPredModeVal = m_modeCtrl->getIspPredModeValRelCU();
+
+    const bool bestModeRelCuIsMip = ispPredModeVal.mipFlag;
+    const int  relatedCuIntraMode = ispPredModeVal.bestPredModeDCT2;
+
     double bestNonISPCostRelCU = m_modeCtrl->getBestDCT2NonISPCostRelCU();
     double costRatio           = bestNonISPCostCurrCu / bestNonISPCostRelCU;
-    bool   bestModeRelCuIsMip  = (m_modeCtrl->getIspPredModeValRelCU() >> 5) & 0x1;
     bool   bestModeCurrCuIsMip = bestNonISPModeCurrCu.mipFlg;
-    int    relatedCuIntraMode  = m_modeCtrl->getIspPredModeValRelCU() >> 9;
-    bool   isSameTypeOfMode    = (bestModeRelCuIsMip && bestModeCurrCuIsMip) || (!bestModeRelCuIsMip && !bestModeCurrCuIsMip);
+    bool   isSameTypeOfMode    = bestModeRelCuIsMip == bestModeCurrCuIsMip;
     bool   bothModesAreAngular = bestNonISPModeCurrCu.modeId > DC_IDX && relatedCuIntraMode > DC_IDX;
-    bool   modesAreComparable  = isSameTypeOfMode && (bestModeCurrCuIsMip || bestNonISPModeCurrCu.modeId == relatedCuIntraMode || (bothModesAreAngular && abs(relatedCuIntraMode - (int)bestNonISPModeCurrCu.modeId) <= 5));
-    int    status              = m_modeCtrl->getIspPredModeValRelCU();
+    bool   modesAreComparable =
+      isSameTypeOfMode
+      && (bestModeCurrCuIsMip || bestNonISPModeCurrCu.modeId == relatedCuIntraMode
+          || (bothModesAreAngular && abs(relatedCuIntraMode - (int) bestNonISPModeCurrCu.modeId) <= 5));
 
-    if ((status & 0x3) == 0x3) //ISP was not selected in the relCU
+    CHECK(!ispPredModeVal.valid, "Wrong ISP relCU status");
+
+    if (ispPredModeVal.notIsp)   // ISP was not selected in the relCU
     {
       double bestNonDCT2Cost = m_modeCtrl->getBestNonDCT2Cost();
       double ratioWithNonDCT2 = bestNonDCT2Cost / bestNonISPCostRelCU;
-      double margin = ratioWithNonDCT2 < 0.95 ? 0.2 : 0.1;
+      const double margin           = ratioWithNonDCT2 < 0.95 ? 0.2 : 0.1;
 
-      if (costRatio > 1 - margin && costRatio < 1 + margin && modesAreComparable)
+      if (costRatio > 1.0 - margin && costRatio < 1.0 + margin && modesAreComparable)
       {
         for (int lfnstVal = 0; lfnstVal < NUM_LFNST_NUM_PER_SET; lfnstVal++)
         {
@@ -6360,23 +6303,19 @@ bool IntraSearch::updateISPStatusFromRelCU( double bestNonISPCostCurrCu, ModeInf
         return false;
       }
     }
-    else if ((status & 0x3) == 0x1) //ISP was selected in the relCU
+    else
     {
-      double margin = 0.05;
+      const double margin = 0.05;
 
-      if (costRatio > 1 - margin && costRatio < 1 + margin && modesAreComparable)
+      if (costRatio > 1.0 - margin && costRatio < 1.0 + margin && modesAreComparable)
       {
-        int  ispSplitIdx = (m_modeCtrl->getIspPredModeValRelCU() >> 2) & 0x1;
-        bool lfnstIdxIsNot0 = (bool)((m_modeCtrl->getIspPredModeValRelCU() >> 3) & 0x1);
-        bool lfnstIdxIs2 = (bool)((m_modeCtrl->getIspPredModeValRelCU() >> 4) & 0x1);
-        int  lfnstIdx = !lfnstIdxIsNot0 ? 0 : lfnstIdxIs2 ? 2 : 1;
         bestISPModeInRelCU = (int)m_modeCtrl->getBestISPIntraModeRelCU();
 
         for (int splitIdx = 0; splitIdx < NUM_INTRA_SUBPARTITIONS_MODES - 1; splitIdx++)
         {
           for (int lfnstVal = 0; lfnstVal < NUM_LFNST_NUM_PER_SET; lfnstVal++)
           {
-            if (lfnstVal == lfnstIdx && splitIdx == ispSplitIdx)
+            if (lfnstVal == ispPredModeVal.ispLfnstIdx && splitIdx == ispPredModeVal.verIsp)
             {
               continue;
             }
@@ -6384,13 +6323,8 @@ bool IntraSearch::updateISPStatusFromRelCU( double bestNonISPCostCurrCu, ModeInf
           }
         }
 
-        bool stopNonDCT2Transforms = (bool)((m_modeCtrl->getIspPredModeValRelCU() >> 6) & 0x1);
-        m_modeCtrl->setStopNonDCT2Transforms(stopNonDCT2Transforms);
+        m_modeCtrl->setStopNonDCT2Transforms(ispPredModeVal.lowIspCost);
       }
-    }
-    else
-    {
-      THROW("Wrong ISP relCU status");
     }
   }
 

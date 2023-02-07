@@ -128,13 +128,23 @@ private:
   VPS*                      m_vps;
 
   int*                      m_layerDecPicBuffering;
-
+  RPLList                   m_rplLists[2];
+#if GREEN_METADATA_SEI_ENABLED
+  FeatureCounterStruct             m_featureCounter;
+  bool                      m_GMFAFramewise;
+  std::string   m_GMFAFile;
+#endif
 public:
   SPS*                      getSPS( int spsId ) { return m_spsMap.getPS( spsId ); };
   APS**                     getApss() { return m_apss; }
   Ctx                       m_entropyCodingSyncContextState;      ///< leave in addition to vector for compatibility
   PLTBuf                    m_palettePredictorSyncState;
-
+  const RPLList*            getRPLList(bool b) const { return &m_rplLists[b]; }
+  RPLList*                  getRPLList(bool b) { return &m_rplLists[b]; }
+  uint32_t                  getNumRPL(bool b) const { return m_rplLists[b].getNumberOfReferencePictureLists(); }
+#if JVET_AB0080
+  int                       m_gopRprPpsId;
+#endif
 protected:
   void  xGetNewPicBuffer  ( std::list<PelUnitBuf*>& rcListPicYuvRecOut, Picture*& rpcPic, int ppsId ); ///< get picture buffer which will be processed. If ppsId<0, then the ppsMap will be queried for the first match.
   void  xInitOPI(OPI& opi); ///< initialize Operating point Information (OPI) from encoder options
@@ -183,8 +193,13 @@ public:
   CtxCache*               getCtxCache           ()              { return  &m_CtxCache;             }
   RateCtrl*               getRateCtrl           ()              { return  &m_cRateCtrl;            }
 
-
-  void                    getActiveRefPicListNumForPOC(const SPS *sps, int POCCurr, int GOPid, uint32_t *activeL0, uint32_t *activeL1);
+#if GREEN_METADATA_SEI_ENABLED
+  FeatureCounterStruct getFeatureCounter(){return m_featureCounter;}
+  void setFeatureCounter(FeatureCounterStruct b){m_featureCounter=b;}
+  bool getGMFAFramewise() {return m_GMFAFramewise;}
+  void setGMFAFile(std::string b){m_GMFAFile = b;}
+#endif
+  
   void                    selectReferencePictureList(Slice* slice, int POCCurr, int GOPid, int ltPoc);
 
   void                   setParamSetChanged(int spsId, int ppsId);
@@ -211,7 +226,11 @@ public:
   // snrCSC used for SNR calculations. Picture in original colour space.
   bool encodePrep(bool flush, PelStorage *pcPicYuvOrg, PelStorage *pcPicYuvTrueOrg, PelStorage *pcPicYuvFilteredOrg,
                   PelStorage *pcPicYuvFilteredOrgForFG, const InputColourSpaceConversion snrCSC,
-                  std::list<PelUnitBuf *> &rcListPicYuvRecOut, int &numEncoded);
+                  std::list<PelUnitBuf *> &rcListPicYuvRecOut, int &numEncoded
+#if JVET_AB0080
+    , PelStorage** ppcPicYuvRPR
+#endif
+  );
 
   bool encode(const InputColourSpaceConversion snrCSC, std::list<PelUnitBuf *> &rcListPicYuvRecOut, int &numEncoded);
 

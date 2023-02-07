@@ -86,7 +86,7 @@ namespace CU
   uint32_t getNumPUs                      (const CodingUnit& cu);
   void addPUs                         (      CodingUnit& cu);
 
-  void saveMotionInHMVP               (const CodingUnit& cu, const bool isToBeDone );
+  void saveMotionForHmvp(const CodingUnit &cu);
 
   PartSplit getSplitAtDepth           (const CodingUnit& cu, const unsigned depth);
   ModeType  getModeTypeAtDepth        (const CodingUnit& cu, const unsigned depth);
@@ -161,16 +161,17 @@ namespace PU
   bool addMVPCandUnscaled(const PredictionUnit &pu, const RefPicList &eRefPicList, const int &refIdx,
                           const Position &pos, const MvpDir &eDir, AMVPInfo &amvpInfo);
 #if GDR_ENABLED
-  void xInheritedAffineMv(const PredictionUnit &pu, const PredictionUnit* puNeighbour, RefPicList eRefPicList, Mv rcMv[3], bool rcMvSolid[3], MvpType rcMvType[3], Position rcMvPos[3]);  
+  void xInheritedAffineMv(const PredictionUnit &pu, const PredictionUnit *puNeighbour, RefPicList eRefPicList,
+                          Mv rcMv[3], bool rcMvSolid[3], MvpType rcMvType[3], Position rcMvPos[3]);
 #endif
   void xInheritedAffineMv             ( const PredictionUnit &pu, const PredictionUnit* puNeighbour, RefPicList eRefPicList, Mv rcMv[3] );
-  bool addMergeHMVPCand               (const CodingStructure &cs, MergeCtx& mrgCtx, const int& mrgCandIdx, const uint32_t maxNumMergeCandMin1, int &cnt
-    , const bool isAvailableA1, const MotionInfo miLeft, const bool isAvailableB1, const MotionInfo miAbove
-    , const bool ibcFlag
-    , const bool isGt4x4
+  bool addMergeHmvpCand(const CodingStructure &cs, MergeCtx &mrgCtx, const int &mrgCandIdx,
+                        const uint32_t maxNumMergeCandMin1, int &cnt, const bool isAvailableA1,
+                        const MotionInfo &miLeft, const bool isAvailableB1, const MotionInfo &miAbove,
+                        const bool ibcFlag, const bool isGt4x4
 #if GDR_ENABLED
-    , const PredictionUnit &pu
-    , bool &allCandSolidInAbove  
+                        ,
+                        const PredictionUnit &pu, bool &allCandSolidInAbove
 #endif
   );
   void addAMVPHMVPCand                (const PredictionUnit &pu, const RefPicList eRefPicList, const int currRefPOC, AMVPInfo &info);
@@ -188,20 +189,24 @@ namespace PU
   void setAllAffineMv                 (      PredictionUnit &pu, Mv affLT, Mv affRT, Mv affLB, RefPicList eRefList, bool clipCPMVs = false );
   bool getInterMergeSubPuMvpCand(const PredictionUnit &pu, MergeCtx &mrgCtx, const int count, int mmvdList);
   bool getInterMergeSubPuRecurCand(const PredictionUnit &pu, MergeCtx &mrgCtx, const int count);
-  bool isBiPredFromDifferentDirEqDistPoc(const PredictionUnit &pu);
+  bool isSimpleSymmetricBiPred(const PredictionUnit &pu);
   void restrictBiPredMergeCandsOne    (PredictionUnit &pu);
 
   bool isLMCMode                      (                          unsigned mode);
-  bool isLMCModeEnabled               (const PredictionUnit &pu, unsigned mode);
-  bool isChromaIntraModeCrossCheckMode(const PredictionUnit &pu);
+  bool isLMCModeEnabled(const PredictionUnit &pu, unsigned mode);
   void getGeoMergeCandidates          (const PredictionUnit &pu, MergeCtx &GeoMrgCtx);
-  void spanGeoMotionInfo              (      PredictionUnit &pu, MergeCtx &GeoMrgCtx, const uint8_t splitDir, const uint8_t candIdx0, const uint8_t candIdx1);
-  bool isAddNeighborMv  (const Mv& currMv, Mv* neighborMvs, int numNeighborMv);
-  void getIbcMVPsEncOnly(PredictionUnit &pu, Mv* mvPred, int& nbPred);
+  void spanGeoMotionInfo(PredictionUnit &pu, const MergeCtx &GeoMrgCtx, const uint8_t splitDir, const uint8_t candIdx0,
+                         const uint8_t candIdx1);
+  bool addNeighborMv  (const Mv& currMv, static_vector<Mv, IBC_NUM_CANDIDATES>& neighborMvs);
+  void getIbcMVPsEncOnly(PredictionUnit &pu, static_vector<Mv, IBC_NUM_CANDIDATES>& mvPred);
   bool getDerivedBV(PredictionUnit &pu, const Mv& currentMv, Mv& derivedMv);
   bool checkDMVRCondition(const PredictionUnit& pu);
   void getNeighborAffineInfo(const PredictionUnit& pu, int& numNeighborAvai, int& numNeighborAffine);
 
+  static inline bool dmvrBdofSizeCheck(const PredictionUnit &pu)
+  {
+    return pu.lheight() >= 8 && pu.lwidth() >= 8 && pu.lheight() * pu.lwidth() >= 128;
+  }
 }
 
 // TU tools
@@ -226,7 +231,11 @@ uint32_t getCtuAddr        (const Position& pos, const PreCalcValues &pcv);
 int  getNumModesMip   (const Size& block);
 int getMipSizeId      (const Size& block);
 bool allowLfnstWithMip(const Size& block);
-
+#if GREEN_METADATA_SEI_ENABLED
+void writeGMFAOutput(FeatureCounterStruct& featureCounter, FeatureCounterStruct& featureCounterReference, std::string GMFAFile, bool lastFrame);
+void featureToFile(std::ofstream& featureFile,int featureCounterReference[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1], std::string featureName,bool calcDifference=false,int featureCounter[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1]=NULL);
+void countFeatures  (FeatureCounterStruct& featureCounterStruct, CodingStructure& cs, const UnitArea& ctuArea);
+#endif
 template<typename T, size_t N>
 uint32_t updateCandList(T mode, double uiCost, static_vector<T, N> &candModeList,
                         static_vector<double, N> &candCostList, size_t uiFastCandNum = N, int *iserttPos = nullptr)

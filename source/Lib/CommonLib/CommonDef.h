@@ -43,6 +43,10 @@
 #include <iomanip>
 #include <limits>
 
+#if GREEN_METADATA_SEI_ENABLED
+#include <fstream>
+#endif
+
 
 #if _MSC_VER > 1000
 // disable "signed and unsigned mismatch"
@@ -131,6 +135,8 @@ static constexpr int      MAX_INT =                              2147483647; ///
 static constexpr uint8_t  MAX_UCHAR =                                   255;
 static constexpr uint8_t  MAX_SCHAR =                                   127;
 static constexpr double   MAX_DOUBLE =                             1.7e+308; ///< max. value of double-type value
+
+static constexpr Distortion MAX_DISTORTION = std::numeric_limits<Distortion>::max();
 
 // ====================================================================================================================
 // Coding tool configuration
@@ -305,7 +311,10 @@ static constexpr int MAX_CU_TILING_PARTITIONS = 1 << ( MAX_LOG2_DIFF_CU_TR_SIZE 
 
 static constexpr int PIC_MARGIN = 16;
 
-static constexpr int JVET_C0024_ZERO_OUT_TH =                          32;
+static constexpr int MAX_NONZERO_TU_SIZE = 32;
+
+// returns the size of the part of a TU that is not zero'ed out
+static inline constexpr int getNonzeroTuSize(int s) { return std::min(s, MAX_NONZERO_TU_SIZE); }
 
 static constexpr int MAX_NUM_PART_IDXS_IN_CTU_WIDTH = MAX_CU_SIZE/MIN_PU_SIZE; ///< maximum number of partition indices across the width of a CTU (or height of a CTU)
 static constexpr int SCALING_LIST_REM_NUM =                             6;
@@ -354,9 +363,7 @@ static constexpr int MAX_NUM_HMVP_AVMPCANDS =                          4; ///< m
 static constexpr int ALF_VB_POS_ABOVE_CTUROW_LUMA = 4;
 static constexpr int ALF_VB_POS_ABOVE_CTUROW_CHMA = 2;
 
-#if W0038_DB_OPT
 static constexpr int MAX_ENCODER_DEBLOCKING_QUALITY_LAYERS =           8 ;
-#endif
 
 #if SHARP_LUMA_DELTA_QP
 static constexpr uint32_t LUMA_LEVEL_TO_DQP_LUT_MAXSIZE =                1024; ///< max LUT size for QP offset based on luma
@@ -413,9 +420,7 @@ static constexpr int NTAPS_CHROMA_AFFINE = 4;   // Number of taps for chroma aff
 static constexpr int NTAPS_BILINEAR      = 2;   // Number of taps for bilinear filter
 static constexpr int MAX_FILTER_SIZE     = NTAPS_LUMA > NTAPS_CHROMA ? NTAPS_LUMA : NTAPS_CHROMA;
 
-#if LUMA_ADAPTIVE_DEBLOCKING_FILTER_QP_OFFSET
 static constexpr int MAX_LADF_INTERVALS       =                         5; /// max number of luma adaptive deblocking filter qp offset intervals
-#endif
 
 static constexpr int ATMVP_SUB_BLOCK_SIZE =                             3; ///< sub-block size for ATMVP
 static constexpr int GEO_MAX_NUM_UNI_CANDS =                            6;
@@ -443,6 +448,7 @@ static constexpr int LDT_MODE_TYPE_INHERIT =                            0; ///< 
 static constexpr int LDT_MODE_TYPE_INFER =                              1; ///< No need to signal mode_constraint_flag, and the modeType of the region is inferred as MODE_TYPE_INTRA
 static constexpr int LDT_MODE_TYPE_SIGNAL =                             2; ///< Need to signal mode_constraint_flag, and the modeType of the region is determined by the flag
 
+static constexpr int IBC_MAX_CU_SIZE                      = 64;
 static constexpr int IBC_MAX_CAND_SIZE = 16; // max block size for ibc search
 static constexpr int IBC_NUM_CANDIDATES = 64; ///< Maximum number of candidates to store/test
 static constexpr int CHROMA_REFINEMENT_CANDIDATES = 8; /// 8 candidates BV to choose from
@@ -483,6 +489,10 @@ static constexpr int PLT_FAST_RATIO = 100;
 static constexpr int  EPBIN_WEIGHT_FACTOR =                           4;
 #endif
 static constexpr int ENC_PPS_ID_RPR =                                 3;
+#if JVET_AB0080
+static constexpr int ENC_PPS_ID_RPR2 = 5;
+static constexpr int ENC_PPS_ID_RPR3 = 7;
+#endif
 static constexpr int SCALE_RATIO_BITS =                              14;
 static constexpr int MAX_SCALING_RATIO =                              2;  // max downsampling ratio for RPR
 static const     std::pair<int, int> SCALE_1X = std::pair<int, int>( 1 << SCALE_RATIO_BITS, 1 << SCALE_RATIO_BITS );  // scale ratio 1x
@@ -503,6 +513,11 @@ static constexpr int BIT_DEPTH_8 =                                    8;
 
 static constexpr int MSE_WEIGHT_FRAC_BITS = 16;
 static constexpr int MSE_WEIGHT_ONE       = 1 << MSE_WEIGHT_FRAC_BITS;
+
+static constexpr int CBF_MASK_CB   = 2;
+static constexpr int CBF_MASK_CR   = 1;
+static constexpr int CBF_MASK_CBCR = CBF_MASK_CB | CBF_MASK_CR;
+
 // ====================================================================================================================
 // SEI and related constants
 // ====================================================================================================================
@@ -537,6 +552,18 @@ template <typename T> inline void Check3( T minVal, T maxVal, T a)
 {
   CHECK( ( a > maxVal ) || ( a < minVal ), "ERROR: Range check " << minVal << " >= " << a << " <= " << maxVal << " failed" );
 }  ///< general min/max clip
+
+template<typename T> inline constexpr int sgn(const T val)
+{
+  // return -1 for val < 0, 0 for val == 0, and 1 for val > 0
+  return (T(0) < val ? 1 : 0) - (val < T(0) ? 1 : 0);
+}
+
+template<typename T> inline constexpr int sgn2(const T val)
+{
+  // return -1 for val < 0, and 1 for val >= 0
+  return val >= T(0) ? 1 : -1;
+}
 
 extern MsgLevel g_verbosity;
 
@@ -620,6 +647,189 @@ T* aligned_malloc(size_t len, size_t alignement) {
 #else
 #    define ALWAYS_INLINE
 #endif
+
+#if GREEN_METADATA_SEI_ENABLED
+struct FeatureCounterStruct// Bit Stream Feature Analyzer structure containing all specific features
+{
+  int  width = -1;
+  int  height = -1;
+  int  bytes = -1;
+  int  baseQP[64] = {  0  };
+  int  isYUV400 = -1;
+  int  isYUV420 = -1;
+  int  isYUV422 = -1;
+  int  isYUV444 = -1;
+  int  is8bit = -1;
+  int  is10bit = -1;
+  int  is12bit = -1;
+  int  iSlices = 0;
+  int  bSlices = 0;
+  int  pSlices = 0;
+  
+  int  intraBlockSizes[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  intraLumaPlaBlockSizes[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  intraLumaDcBlockSizes[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  intraLumaHvdBlockSizes[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  intraLumaHvBlockSizes[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  intraLumaAngBlockSizes[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  intraChromaPlaBlockSizes[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  intraChromaDcBlockSizes[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  intraChromaHvdBlockSizes[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  intraChromaHvBlockSizes[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  intraChromaAngBlockSizes[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  intraChromaCrossCompBlockSizes[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  intraPDPCBlockSizes[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  intraLumaPDPCBlockSizes[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  intraChromaPDPCBlockSizes[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  intraMIPBlockSizes[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  intraLumaMIPBlockSizes[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  intraChromaMIPBlockSizes[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  intraSubPartitionsHorizontal[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  intraLumaSubPartitionsHorizontal[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  intraChromaSubPartitionsHorizontal[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  intraSubPartitionsVertical[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  intraLumaSubPartitionsVertical[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  intraChromaSubPartitionsVertical[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  IBCBlockSizes[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  IBCLumaBlockSizes[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  IBCChromaBlockSizes[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  // Inter-Features
+  int  interBlockSizes[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  interLumaBlockSizes[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  interChromaBlockSizes[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  
+  int  interInterBlocks[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  interLumaInterBlocks[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  interChromaInterBlocks[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  
+  int  interSkipBlocks[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  interLumaSkipBlocks[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  interChromaSkipBlocks[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  
+  int  interMergeBlocks[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  interLumaMergeBlocks[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  interChromaMergeBlocks[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  
+  int  affine[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  affineLuma[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  affineChroma[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  
+  int  affineMerge[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  affineLumaMerge[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  affineChromaMerge[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  
+  int  affineInter[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  affineLumaInter[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  affineChromaInter[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  
+  int  affineSkip[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  affineLumaSkip[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  affineChromaSkip[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  
+  int  geo[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  geoLuma[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  geoChroma[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  
+  int64_t  biPredPel = 0;
+  int64_t  uniPredPel = 0;
+  int64_t  fracPelHor = 0;
+  int64_t  fracPelVer = 0;
+  int64_t  fracPelBoth = 0;
+  int64_t  copyCUPel = 0;
+  int64_t  affineFracPelHor = 0;
+  int64_t  affineFracPelVer = 0;
+  int64_t  affineFracPelBoth = 0;
+  int64_t  affineCopyCUPel = 0;
+  int  dmvrBlocks[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  bdofBlocks[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  // Transform
+  int  transformBlocks[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  transformLumaBlocks[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  transformChromaBlocks[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  
+  int  transformSkipBlocks[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  transformLumaSkipBlocks[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  int  transformChromaSkipBlocks[MAX_CU_DEPTH+1][MAX_CU_DEPTH+1] = { { 0 } };
+  
+  int64_t  transformLFNST4 = 0;
+  int64_t  transformLFNST8 = 0;
+  //Coefficent
+  int64_t  nrOfCoeff = 0;
+  int64_t  coeffG1 = 0;
+  double   valueOfCoeff = 0;
+  //In-Loop Filter
+  int64_t  boundaryStrength[3] = { 0 };
+  int64_t  boundaryStrengthPel[3] = { 0 };
+  int64_t  saoLumaBO = 0;
+  int64_t  saoLumaEO = 0;
+  int64_t  saoChromaBO = 0;
+  int64_t  saoChromaEO = 0;
+  int64_t  saoLumaPels = 0;
+  int64_t  saoChromaPels = 0;
+  int64_t  alfLumaType7 = 0;
+  int64_t  alfChromaType5 = 0;
+  int64_t  alfLumaPels = 0;
+  int64_t  alfChromaPels = 0;
+  int64_t  ccalf           = 0;
+  
+  void resetBoundaryStrengths()
+  {
+    for (int i = 0; i < 3; i++)
+    {
+      boundaryStrength[i] = 0;
+      boundaryStrengthPel[i] = 0;
+    }
+  }
+  
+  void addBoundaryStrengths(const FeatureCounterStruct &c)
+  {
+    for (int i = 0; i < 3; i++)
+    {
+      boundaryStrength[i] += c.boundaryStrength[i];
+      boundaryStrengthPel[i] += c.boundaryStrengthPel[i];
+    }
+  }
+  
+  void resetSAO()
+  {
+    saoLumaBO = 0;
+    saoLumaEO = 0;
+    saoChromaBO = 0;
+    saoChromaEO = 0;
+    saoLumaPels = 0;
+    saoChromaPels = 0;
+  }
+  
+  void addSAO(const FeatureCounterStruct &c)
+  {
+    saoLumaBO += c.saoLumaBO;
+    saoLumaEO += c.saoLumaEO;
+    saoChromaBO += c.saoChromaBO;
+    saoChromaEO += c.saoChromaEO;
+    saoLumaPels += c.saoLumaPels;
+    saoChromaPels += c.saoChromaPels;
+  }
+  
+  void resetALF()
+  {
+    alfLumaType7   = 0;
+    alfChromaType5 = 0;
+    alfLumaPels = 0;
+    alfChromaPels = 0;
+    ccalf = 0;
+  }
+  
+  void addALF(const FeatureCounterStruct &c)
+  {
+    alfLumaType7 += c.alfLumaType7;
+    alfChromaType5 += c.alfChromaType5;
+    alfLumaPels += c.alfLumaPels;
+    alfChromaPels += c.alfChromaPels;
+    ccalf += c.ccalf;
+  }
+};
+#endif
+
 
 #if ENABLE_SIMD_OPT
 #ifdef TARGET_SIMD_X86

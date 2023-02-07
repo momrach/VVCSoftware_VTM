@@ -77,7 +77,7 @@ struct AffineMVInfo
   int x, y, w, h;
 };
 
-#if GDR_ENABLED 
+#if GDR_ENABLED
 struct AffineMVInfoSolid
 {
   bool  affMVsSolid[2][33][3];
@@ -129,7 +129,7 @@ private:
   bool            m_affineModeSelected;
   std::unordered_map< Position, std::unordered_map< Size, BlkRecord> > m_ctuRecord;
   AffineMVInfo       *m_affMVList;
-#if GDR_ENABLED  
+#if GDR_ENABLED
   AffineMVInfoSolid  *m_affMVListSolid;
 #endif
   int             m_affMVListIdx;
@@ -140,11 +140,11 @@ private:
   int             m_uniMvListSize;
   int             m_uniMvListMaxSize;
   Distortion      m_hevcCost;
-#if GDR_ENABLED  
+#if GDR_ENABLED
   bool            m_hevcCostOk;
 #endif
   EncAffineMotion m_affineMotion;
-  PatentBvCand    m_defaultCachedBvs;
+  static_vector<Mv, IBC_NUM_CANDIDATES> m_defaultCachedBvs;
 protected:
   // interface to option
   EncCfg*         m_pcEncCfg;
@@ -180,8 +180,7 @@ protected:
 
   bool            m_isInitialized;
 
-  Mv              m_acBVs[2 * IBC_NUM_CANDIDATES];
-  unsigned int    m_numBVs;
+  static_vector<Mv, 2 * IBC_NUM_CANDIDATES> m_acBVs;
   bool            m_useCompositeRef;
   Distortion      m_estMinDistSbt[NUMBER_SBT_MODE + 1]; // estimated minimum SSE value of the PU if using a SBT mode
   uint8_t         m_sbtRdoOrder[NUMBER_SBT_MODE];       // order of SBT mode in RDO
@@ -420,15 +419,11 @@ public:
   void  xSetIntraSearchRange        ( PredictionUnit& pu, int iRoiWidth, int iRoiHeight, const int localSearchRangeX, const int localSearchRangeY, Mv& rcMvSrchRngLT, Mv& rcMvSrchRngRB);
   void  resetIbcSearch()
   {
-    for (int i = 0; i < IBC_NUM_CANDIDATES; i++)
-    {
-      m_defaultCachedBvs.m_bvCands[i].setZero();
-    }
-    m_defaultCachedBvs.currCnt = 0;
+    m_defaultCachedBvs.clear();
   }
   void  xIBCEstimation   ( PredictionUnit& pu, PelUnitBuf& origBuf, Mv     *pcMvPred, Mv     &rcMv, Distortion &ruiCost, const int localSearchRangeX, const int localSearchRangeY);
-  void  xIBCSearchMVCandUpdate  ( Distortion  uiSad, int x, int y, Distortion* uiSadBestCand, Mv* cMVCand);
-  int   xIBCSearchMVChromaRefine( PredictionUnit& pu, int iRoiWidth, int iRoiHeight, int cuPelX, int cuPelY, Distortion* uiSadBestCand, Mv*     cMVCand);
+  void  xIBCSearchMVCandUpdate  ( Distortion  uiSad, int x, int y, Distortion* uiSadBestCand, static_vector<Mv, CHROMA_REFINEMENT_CANDIDATES>& cMVCand);
+  int   xIBCSearchMVChromaRefine( PredictionUnit& pu, int iRoiWidth, int iRoiHeight, int cuPelX, int cuPelY, Distortion* uiSadBestCand, static_vector<Mv, CHROMA_REFINEMENT_CANDIDATES>& cMVCand);
   void addToSortList(std::list<BlockHash>& listBlockHash, std::list<int>& listCost, int cost, const BlockHash& blockHash);
   bool predInterHashSearch(CodingUnit& cu, Partitioner& partitioner, bool& isPerfectMatch);
   bool xHashInterEstimation(PredictionUnit& pu, RefPicList& bestRefPicList, int& bestRefIndex, Mv& bestMv, Mv& bestMvd, int& bestMVPIndex, bool& isPerfectMatch);
@@ -558,11 +553,10 @@ protected:
   Distortion xGetSymmetricCost( PredictionUnit& pu, PelUnitBuf& origBuf, RefPicList eCurRefPicList, const MvField& cCurMvField, MvField& cTarMvField , int bcwIdx );
 
 #if GDR_ENABLED
-  Distortion xSymmeticRefineMvSearch( 
-    PredictionUnit& pu, PelUnitBuf& origBuf, 
-    Mv& rcMvCurPred, Mv& rcMvTarPred,
-    RefPicList eRefPicList, MvField& rCurMvField, MvField& rTarMvField, 
-    Distortion uiMinCost, int searchPattern, int nSearchStepShift, uint32_t uiMaxSearchRounds , int bcwIdx, bool& rbOk );
+  Distortion xSymmeticRefineMvSearch(PredictionUnit &pu, PelUnitBuf &origBuf, Mv &rcMvCurPred, Mv &rcMvTarPred,
+                                     RefPicList eRefPicList, MvField &rCurMvField, MvField &rTarMvField,
+                                     Distortion uiMinCost, int searchPattern, int nSearchStepShift,
+                                     uint32_t uiMaxSearchRounds, int bcwIdx, bool &rbOk);
 #else
   Distortion xSymmeticRefineMvSearch( PredictionUnit& pu, PelUnitBuf& origBuf, Mv& rcMvCurPred, Mv& rcMvTarPred
     , RefPicList eRefPicList, MvField& rCurMvField, MvField& rTarMvField, Distortion uiMinCost, int searchPattern, int nSearchStepShift, uint32_t uiMaxSearchRounds , int bcwIdx );

@@ -427,7 +427,7 @@ void CacheBlkInfoCtrl::init( const Slice &slice )
           {
             if( m_codedCUInfo[x][y][wIdx][hIdx] )
             {
-              memset( m_codedCUInfo[x][y][wIdx][hIdx], 0, sizeof( CodedCUInfo ) );
+              std::fill_n(reinterpret_cast<char *>(m_codedCUInfo[x][y][wIdx][hIdx]), sizeof(CodedCUInfo), 0);
             }
           }
         }
@@ -1098,16 +1098,17 @@ void EncModeCtrlMTnoRQT::initCULevel( Partitioner &partitioner, const CodingStru
     }
   }
 
-  m_ComprCUCtxList.push_back( ComprCUCtx( cs, minDepth, maxDepth, NUM_EXTRA_FEATURES ) );
+  m_ComprCUCtxList.push_back(ComprCUCtx(cs, minDepth, maxDepth));
 
   const CodingUnit* cuLeft  = cs.getCU( cs.area.blocks[partitioner.chType].pos().offset( -1, 0 ), partitioner.chType );
   const CodingUnit* cuAbove = cs.getCU( cs.area.blocks[partitioner.chType].pos().offset( 0, -1 ), partitioner.chType );
 
-  const bool qtBeforeBt = ( (  cuLeft  &&  cuAbove  && cuLeft ->qtDepth > partitioner.currQtDepth && cuAbove->qtDepth > partitioner.currQtDepth )
-                         || (  cuLeft  && !cuAbove  && cuLeft ->qtDepth > partitioner.currQtDepth )
-                         || ( !cuLeft  &&  cuAbove  && cuAbove->qtDepth > partitioner.currQtDepth )
-                         || ( !cuAbove && !cuLeft   && cs.area.lwidth() >= ( 32 << cs.slice->getDepth() ) ) )
-                         && ( cs.area.lwidth() > ( cs.pcv->getMinQtSize( *cs.slice, partitioner.chType ) << 1 ) );
+  const bool qtBeforeBt =
+    ((cuLeft && cuAbove && cuLeft->qtDepth > partitioner.currQtDepth && cuAbove->qtDepth > partitioner.currQtDepth)
+     || (cuLeft && !cuAbove && cuLeft->qtDepth > partitioner.currQtDepth)
+     || (!cuLeft && cuAbove && cuAbove->qtDepth > partitioner.currQtDepth)
+     || (!cuAbove && !cuLeft && cs.area.lwidth() >= (32 << cs.slice->getHierPredLayerIdx())))
+    && (cs.area.lwidth() > (cs.pcv->getMinQtSize(*cs.slice, partitioner.chType) << 1));
 
   // set features
   ComprCUCtx &cuECtx  = m_ComprCUCtxList.back();
@@ -1580,7 +1581,8 @@ bool EncModeCtrlMTnoRQT::tryMode( const EncTestMode& encTestmode, const CodingSt
   else if (encTestmode.type == ETM_IBC || encTestmode.type == ETM_IBC_MERGE)
   {
     // IBC MODES
-    return sps.getIBCFlag() && (partitioner.currArea().lumaSize().width < 128 && partitioner.currArea().lumaSize().height < 128);
+    return sps.getIBCFlag() && partitioner.currArea().lumaSize().width <= IBC_MAX_CU_SIZE
+           && partitioner.currArea().lumaSize().height <= IBC_MAX_CU_SIZE;
   }
   else if( isModeInter( encTestmode ) )
   {
@@ -1963,23 +1965,13 @@ bool EncModeCtrlMTnoRQT::tryMode( const EncTestMode& encTestmode, const CodingSt
           if ( m_pcEncCfg->getUseFastISP() && cuECtx.ispWasTested && ( !relatedCU.relatedCuIsValid || bestCS->cost < relatedCU.bestCost ) )
           {
             // Compact data
-            int bit0 = true;
-            int bit1 = cuECtx.ispMode == NOT_INTRA_SUBPARTITIONS ? 1 : 0;
-            int bit2 = cuECtx.ispMode == VER_INTRA_SUBPARTITIONS;
-            int bit3 = cuECtx.ispLfnstIdx > 0;
-            int bit4 = cuECtx.ispLfnstIdx == 2;
-            int bit5 = cuECtx.mipFlag;
-            int bit6 = cuECtx.bestCostIsp < cuECtx.bestNonDCT2Cost * 0.95;
-            int val =
-              (bit0) |
-              (bit1 << 1) |
-              (bit2 << 2) |
-              (bit3 << 3) |
-              (bit4 << 4) |
-              (bit5 << 5) |
-              (bit6 << 6) |
-              ( cuECtx.bestPredModeDCT2 << 9 );
-            relatedCU.ispPredModeVal     = val;
+            relatedCU.ispPredModeVal.valid            = 1;
+            relatedCU.ispPredModeVal.notIsp           = cuECtx.ispMode == NOT_INTRA_SUBPARTITIONS ? 1 : 0;
+            relatedCU.ispPredModeVal.verIsp           = cuECtx.ispMode == VER_INTRA_SUBPARTITIONS;
+            relatedCU.ispPredModeVal.ispLfnstIdx      = cuECtx.ispLfnstIdx;
+            relatedCU.ispPredModeVal.mipFlag          = cuECtx.mipFlag;
+            relatedCU.ispPredModeVal.lowIspCost       = cuECtx.bestCostIsp < cuECtx.bestNonDCT2Cost * 0.95;
+            relatedCU.ispPredModeVal.bestPredModeDCT2 = cuECtx.bestPredModeDCT2;
             relatedCU.bestDCT2NonISPCost = cuECtx.bestDCT2NonISPCost;
             relatedCU.bestCost           = bestCS->cost;
             relatedCU.bestNonDCT2Cost    = cuECtx.bestNonDCT2Cost;
@@ -2007,7 +1999,7 @@ bool EncModeCtrlMTnoRQT::xSkipTreeCandidate(const PartSplit split, const double*
 
   if (!(m_pcEncCfg->getFastTTskip() & FAST_METHOD_TT_ENC_SPEEDUP_ISLICE))
   {
-    if (sliceType == I_SLICE) 
+    if (sliceType == I_SLICE)
     {
       return false;
     }
@@ -2015,8 +2007,8 @@ bool EncModeCtrlMTnoRQT::xSkipTreeCandidate(const PartSplit split, const double*
 
   if (!(m_pcEncCfg->getFastTTskip() & FAST_METHOD_TT_ENC_SPEEDUP_BSLICE))
   {
-    if (sliceType == B_SLICE) 
-    { 
+    if (sliceType == B_SLICE)
+    {
       return false;
     }
   }
@@ -2028,7 +2020,7 @@ bool EncModeCtrlMTnoRQT::xSkipTreeCandidate(const PartSplit split, const double*
     {
       if (splitRdCostBest[CTU_LEVEL] < MAX_DOUBLE && splitRdCostBest[CU_HORZ_SPLIT] < MAX_DOUBLE)
       {
-        if (splitRdCostBest[CU_HORZ_SPLIT] > ttEncSpeedRate * splitRdCostBest[CTU_LEVEL]) 
+        if (splitRdCostBest[CU_HORZ_SPLIT] > ttEncSpeedRate * splitRdCostBest[CTU_LEVEL])
         {
           res = true;
         }
@@ -2039,7 +2031,7 @@ bool EncModeCtrlMTnoRQT::xSkipTreeCandidate(const PartSplit split, const double*
     {
       if (splitRdCostBest[CU_HORZ_SPLIT] < MAX_DOUBLE && splitRdCostBest[CU_VERT_SPLIT] < MAX_DOUBLE)
       {
-        if (splitRdCostBest[CU_HORZ_SPLIT] > horXorVerRate * splitRdCostBest[CU_VERT_SPLIT]) 
+        if (splitRdCostBest[CU_HORZ_SPLIT] > horXorVerRate * splitRdCostBest[CU_VERT_SPLIT])
         {
           res = true;
         }

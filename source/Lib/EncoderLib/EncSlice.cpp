@@ -382,7 +382,7 @@ void EncSlice::initEncSlice(Picture *pcPic, const int pocLast, const int pocCurr
 #endif
 
   // depth computation based on GOP size
-  int depth;
+  int hierPredLayerIdx;
   {
     int poc = rpcSlice->getPOC();
     if(isField)
@@ -396,12 +396,12 @@ void EncSlice::initEncSlice(Picture *pcPic, const int pocLast, const int pocCurr
 
     if ( poc == 0 )
     {
-      depth = 0;
+      hierPredLayerIdx = 0;
     }
     else
     {
       int step = m_pcCfg->getGOPSize() * multipleFactor;
-      depth    = 0;
+      hierPredLayerIdx = 0;
       for( int i=step>>1; i>=1; i>>=1 )
       {
         for (int j = i; j<(m_pcCfg->getGOPSize() * multipleFactor); j += step)
@@ -413,7 +413,7 @@ void EncSlice::initEncSlice(Picture *pcPic, const int pocLast, const int pocCurr
           }
         }
         step >>= 1;
-        depth++;
+        hierPredLayerIdx++;
       }
     }
 
@@ -421,7 +421,7 @@ void EncSlice::initEncSlice(Picture *pcPic, const int pocLast, const int pocCurr
     {
       if (isField && ((rpcSlice->getPOC() % 2) == 1))
       {
-        depth++;
+        hierPredLayerIdx++;
       }
     }
   }
@@ -462,7 +462,7 @@ void EncSlice::initEncSlice(Picture *pcPic, const int pocLast, const int pocCurr
     eSliceType = (pocLast == 0 || pocCurr == 0 || m_pcGOPEncoder->getGOPSize() == 0) ? I_SLICE : eSliceType;
   }
 
-  rpcSlice->setDepth        ( depth );
+  rpcSlice->setHierPredLayerIdx(hierPredLayerIdx);
   rpcSlice->setSliceType    ( eSliceType );
 
   // ------------------------------------------------------------------------------------------------------------------
@@ -475,39 +475,16 @@ void EncSlice::initEncSlice(Picture *pcPic, const int pocLast, const int pocCurr
   // QP setting
   // ------------------------------------------------------------------------------------------------------------------
 
-#if X0038_LAMBDA_FROM_QP_CAPABILITY
   rpcSlice->setNalUnitType(nalType);
   dQP = m_pcCfg->getQPForPicture(gopId, rpcSlice);
-#else
-  dQP = m_pcCfg->getBaseQP();
-  if(eSliceType!=I_SLICE)
-  {
-    dQP += m_pcCfg->getGOPEntry(gopId).m_QPOffset;
-  }
-
-  // modify QP
-  const int* pdQPs = m_pcCfg->getdQPs();
-  if ( pdQPs )
-  {
-    dQP += pdQPs[ rpcSlice->getPOC() ];
-  }
-
-  if (m_pcCfg->getCostMode()==COST_LOSSLESS_CODING)
-  {
-    dQP=LOSSLESS_AND_MIXED_LOSSLESS_RD_COST_TEST_QP;
-    m_pcCfg->setDeltaQpRD(0);
-  }
-#endif
 
   // ------------------------------------------------------------------------------------------------------------------
   // Lambda computation
   // ------------------------------------------------------------------------------------------------------------------
 
-#if X0038_LAMBDA_FROM_QP_CAPABILITY
   const int temporalId = m_pcCfg->getGOPEntry(gopId).m_temporalId;
 #if !SHARP_LUMA_DELTA_QP
   const std::vector<double> &intraLambdaModifiers=m_pcCfg->getIntraLambdaModifier();
-#endif
 #endif
   int    qp;
   double dOrigQP = dQP;
@@ -535,10 +512,6 @@ void EncSlice::initEncSlice(Picture *pcPic, const int pocLast, const int pocCurr
   dQP     = m_vdRdPicQp    [0];
   qp      = m_viRdPicQp[0];
 
-#if !X0038_LAMBDA_FROM_QP_CAPABILITY
-  const int                  temporalId          = m_pcCfg->getGOPEntry(gopId).m_temporalId;
-  const std::vector<double> &intraLambdaModifiers=m_pcCfg->getIntraLambdaModifier();
-#endif
 
 #if W0038_CQP_ADJ
  #if ENABLE_QPA
@@ -557,6 +530,32 @@ void EncSlice::initEncSlice(Picture *pcPic, const int pocLast, const int pocCurr
                                                   : m_pcCfg->getGOPEntry(gopId).m_CbQPoffset;
     int        crQP   = bUseIntraOrPeriodicOffset ? m_pcCfg->getSliceChromaOffsetQpIntraOrPeriodic(true)
                                                   : m_pcCfg->getGOPEntry(gopId).m_CrQPoffset;
+#if JVET_AB0080_CHROMA_QP_FIX
+    // adjust chroma QP such that it corresponds to the luma QP change when encoding in reduced resolution
+    if (m_pcCfg->getGOPBasedRPREnabledFlag())
+    {
+      auto mappedQpDelta = [&](ComponentID c, int qpOffset) -> int {
+        const int mappedQpBefore = rpcSlice->getSPS()->getMappedChromaQpValue(c, qp - qpOffset);
+        const int mappedQpAfter = rpcSlice->getSPS()->getMappedChromaQpValue(c, qp);
+        return mappedQpBefore - mappedQpAfter + qpOffset;
+      };
+      if (rpcSlice->getPPS()->getPPSId() == ENC_PPS_ID_RPR) // ScalingRatioHor/ScalingRatioVer
+      {
+        cbQP += mappedQpDelta(COMPONENT_Cb, m_pcCfg->getQpOffsetChromaRPR());
+        crQP += mappedQpDelta(COMPONENT_Cr, m_pcCfg->getQpOffsetChromaRPR());
+      }
+      else if (rpcSlice->getPPS()->getPPSId() == ENC_PPS_ID_RPR2) // ScalingRatioHor2/ScalingRatioVer2
+      {
+        cbQP += mappedQpDelta(COMPONENT_Cb, m_pcCfg->getQpOffsetChromaRPR2());
+        crQP += mappedQpDelta(COMPONENT_Cr, m_pcCfg->getQpOffsetChromaRPR2());
+      }
+      else if (rpcSlice->getPPS()->getPPSId() == ENC_PPS_ID_RPR3) // ScalingRatioHor3/ScalingRatioVer3
+      {
+        cbQP += mappedQpDelta(COMPONENT_Cb, m_pcCfg->getQpOffsetChromaRPR3());
+        crQP += mappedQpDelta(COMPONENT_Cr, m_pcCfg->getQpOffsetChromaRPR3());
+      }
+    }
+#endif
     int cbCrQP = (cbQP + crQP) >> 1; // use floor of average chroma QP offset for joint-Cb/Cr coding
 
     cbQP = Clip3( -12, 12, cbQP + rpcSlice->getPPS()->getQpOffset(COMPONENT_Cb) ) - rpcSlice->getPPS()->getQpOffset(COMPONENT_Cb);
@@ -579,19 +578,6 @@ void EncSlice::initEncSlice(Picture *pcPic, const int pocLast, const int pocCurr
   }
 #endif
 
-#if !X0038_LAMBDA_FROM_QP_CAPABILITY
-  double lambdaModifier;
-  if( rpcSlice->getSliceType( ) != I_SLICE || intraLambdaModifiers.empty())
-  {
-    lambdaModifier = m_pcCfg->getLambdaModifier( temporalId );
-  }
-  else
-  {
-    lambdaModifier = intraLambdaModifiers[ (temporalId < intraLambdaModifiers.size()) ? temporalId : (intraLambdaModifiers.size()-1) ];
-  }
-
-  dLambda *= lambdaModifier;
-#endif
 
 #if RDOQ_CHROMA_LAMBDA
   m_pcRdCost->setDistortionWeight (COMPONENT_Y, 1.0); // no chroma weighting for luma
@@ -656,7 +642,7 @@ void EncSlice::initEncSlice(Picture *pcPic, const int pocLast, const int pocCurr
   pcPic->setLossyQPValue(qp);
   if ((!rpcSlice->getTSResidualCodingDisabledFlag()) && ( rpcSlice->getSPS()->getSpsRangeExtension().getTSRCRicePresentFlag() ))
   {
-    rpcSlice->set_tsrc_index(Clip3(MIN_TSRC_RICE, MAX_TSRC_RICE, (int) ((19 - qp) / 6)) - 1);
+    rpcSlice->setTsrcIndex(Clip3(MIN_TSRC_RICE, MAX_TSRC_RICE, (int) ((19 - qp) / 6)) - 1);
   }
 #if !W0038_CQP_ADJ
   rpcSlice->setSliceChromaQpDelta( COMPONENT_Cb, 0 );
@@ -680,7 +666,7 @@ void EncSlice::initEncSlice(Picture *pcPic, const int pocLast, const int pocCurr
   }
   else if (rpcSlice->getPPS()->getDeblockingFilterControlPresentFlag())
   {
-    rpcSlice->setDeblockingFilterOverrideFlag( rpcSlice->getPPS()->getDeblockingFilterOverrideEnabledFlag() );
+    rpcSlice->setDeblockingFilterOverrideFlag(rpcSlice->getPPS()->getDeblockingFilterOverrideEnabledFlag() && !rpcSlice->getPPS()->getPPSDeblockingFilterDisabledFlag());
     rpcSlice->setDeblockingFilterDisable( rpcSlice->getPPS()->getPPSDeblockingFilterDisabledFlag() );
     if ( !rpcSlice->getDeblockingFilterDisable())
     {
@@ -878,10 +864,8 @@ double EncSlice::initializeLambda(const Slice* slice, const int GOPid, const int
   const int   bitDepthShift = 6 * (bitDepthLuma - 8 - DISTORTION_PRECISION_ADJUSTMENT(bitDepthLuma)) - 12;
   const int   numberBFrames = m_pcCfg->getGOPSize() - 1;
   const SliceType sliceType = slice->getSliceType();
-#if X0038_LAMBDA_FROM_QP_CAPABILITY
   const int      temporalId = m_pcCfg->getGOPEntry(GOPid).m_temporalId;
   const std::vector<double> &intraLambdaModifiers = m_pcCfg->getIntraLambdaModifier();
-#endif
   // case #1: I or P slices (key-frame)
   double dQPFactor = m_pcCfg->getGOPEntry(GOPid).m_QPFactor;
   double dLambda, lambdaModifier;
@@ -894,33 +878,25 @@ double EncSlice::initializeLambda(const Slice* slice, const int GOPid, const int
     }
     else
     {
-#if X0038_LAMBDA_FROM_QP_CAPABILITY
       if (m_pcCfg->getLambdaFromQPEnable())
       {
         dQPFactor = 0.57;
       }
       else
-#endif
       {
         dQPFactor =
           0.57 * (1.0 - Clip3(0.0, 0.5, 0.05 * double(slice->getPic()->fieldPic ? numberBFrames >> 1 : numberBFrames)));
       }
     }
   }
-#if X0038_LAMBDA_FROM_QP_CAPABILITY
   else if (m_pcCfg->getLambdaFromQPEnable())
   {
     dQPFactor = 0.57;
   }
-#endif
 
   dLambda = dQPFactor * pow(2.0, (dQP + bitDepthShift) / 3.0);
 
-#if X0038_LAMBDA_FROM_QP_CAPABILITY
-  if (slice->getDepth() > 0 && !m_pcCfg->getLambdaFromQPEnable())
-#else
-  if (slice->getDepth() > 0)
-#endif
+  if (slice->getHierPredLayerIdx() > 0 && !m_pcCfg->getLambdaFromQPEnable())
   {
     dLambda *= Clip3(2.0, 4.0, ((refQP + bitDepthShift) / 6.0));
   }
@@ -929,7 +905,6 @@ double EncSlice::initializeLambda(const Slice* slice, const int GOPid, const int
   {
     dLambda *= 0.95;
   }
-#if X0038_LAMBDA_FROM_QP_CAPABILITY
   if ((sliceType != I_SLICE) || intraLambdaModifiers.empty())
   {
     lambdaModifier = m_pcCfg->getLambdaModifier(temporalId);
@@ -939,7 +914,6 @@ double EncSlice::initializeLambda(const Slice* slice, const int GOPid, const int
     lambdaModifier = intraLambdaModifiers[temporalId < intraLambdaModifiers.size() ? temporalId : intraLambdaModifiers.size() - 1];
   }
   dLambda *= lambdaModifier;
-#endif
 
   return dLambda;
 }
@@ -1404,10 +1378,8 @@ void EncSlice::precompressSlice( Picture* pcPic )
     // NOTE: This distortion is the chroma-weighted SSE distortion for the slice.
     //       Previously a standard SSE distortion was calculated (for the entire frame).
     //       Which is correct?
-#if W0038_DB_OPT
     // TODO: Update loop filter, SAO and distortion calculation to work on one slice only.
     // uiPicDist = m_pcGOPEncoder->preLoopFilterPicAndCalcDist( pcPic );
-#endif
     // compute RD cost and choose the best
     double dPicRdCost = double( uiPicDist ) + dFrameLambda * double( m_uiPicTotalBits );
 
@@ -1701,7 +1673,9 @@ void EncSlice::encodeCtus( Picture* pcPic, const bool bCompressEntireSlice, cons
       int hashBlkHitPerc = m_pcCuEncoder->getIbcHashMap().calHashBlkMatchPerc(cs.area.Y());
       cs.slice->setDisableSATDForRD(hashBlkHitPerc > 59);
     }
-    if ((pcSlice->getSPS()->getSpsRangeExtension().getTSRCRicePresentFlag()) && (m_pcGOPEncoder->getPreQP() != pcSlice->getSliceQp()) && (pcPic->cs->pps->getNumSlicesInPic() == 1) && (pcSlice->get_tsrc_index() > 0) && (pcSlice->getSPS()->getBitDepth(CHANNEL_TYPE_LUMA) <= 12))
+    if ((pcSlice->getSPS()->getSpsRangeExtension().getTSRCRicePresentFlag())
+        && (m_pcGOPEncoder->getPreQP() != pcSlice->getSliceQp()) && (pcPic->cs->pps->getNumSlicesInPic() == 1)
+        && (pcSlice->getTsrcIndex() > 0) && (pcSlice->getSPS()->getBitDepth(CHANNEL_TYPE_LUMA) <= 12))
     {
       uint32_t totalCtu  = 0;
       uint32_t hashRatio = 0;
@@ -1720,7 +1694,7 @@ void EncSlice::encodeCtus( Picture* pcPic, const bool bCompressEntireSlice, cons
       {
         if ((hashRatio < 4200) || (hashRatio < (41 * totalCtu)))
         {
-          pcSlice->set_tsrc_index(0);
+          pcSlice->setTsrcIndex(0);
         }
       }
     }
@@ -1898,6 +1872,11 @@ void EncSlice::encodeCtus( Picture* pcPic, const bool bCompressEntireSlice, cons
     if (pCfg->getSwitchPOC() != pcPic->poc || ctuRsAddr >= pCfg->getDebugCTU())
     {
       m_pcCuEncoder->compressCtu(cs, ctuArea, ctuRsAddr, prevQP, currQP);
+#if GREEN_METADATA_SEI_ENABLED
+      FeatureCounterStruct m_featureCounter = pcPic->getFeatureCounter();
+      countFeatures(m_featureCounter, cs,ctuArea);
+      pcPic->setFeatureCounter(m_featureCounter);
+#endif
     }
 #if K0149_BLOCK_STATISTICS
     getAndStoreBlockStatistics(cs, ctuArea);

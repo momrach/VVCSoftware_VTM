@@ -83,6 +83,11 @@ void SEIWriter::xWriteSEIpayloadData(OutputBitstream &bs, const SEI& sei, HRD &h
   case SEI::FRAME_PACKING:
     xWriteSEIFramePacking(*static_cast<const SEIFramePacking*>(&sei));
     break;
+#if GREEN_METADATA_SEI_ENABLED
+  case SEI::GREEN_METADATA:
+    xWriteSEIGreenMetadataInfo(*static_cast<const SEIGreenMetadataInfo*>(&sei));
+    break;
+#endif
   case SEI::DISPLAY_ORIENTATION:
     xWriteSEIDisplayOrientation(*static_cast<const SEIDisplayOrientation*>(&sei));
     break;
@@ -92,11 +97,9 @@ void SEIWriter::xWriteSEIpayloadData(OutputBitstream &bs, const SEI& sei, HRD &h
   case SEI::MASTERING_DISPLAY_COLOUR_VOLUME:
     xWriteSEIMasteringDisplayColourVolume(*static_cast<const SEIMasteringDisplayColourVolume*>(&sei));
     break;
-#if U0033_ALTERNATIVE_TRANSFER_CHARACTERISTICS_SEI
   case SEI::ALTERNATIVE_TRANSFER_CHARACTERISTICS:
     xWriteSEIAlternativeTransferCharacteristics(*static_cast<const SEIAlternativeTransferCharacteristics*>(&sei));
     break;
-#endif
   case SEI::EQUIRECTANGULAR_PROJECTION:
     xWriteSEIEquirectangularProjection(*static_cast<const SEIEquirectangularProjection*>(&sei));
     break;
@@ -151,11 +154,9 @@ void SEIWriter::xWriteSEIpayloadData(OutputBitstream &bs, const SEI& sei, HRD &h
   case SEI::SAMPLE_ASPECT_RATIO_INFO:
     xWriteSEISampleAspectRatioInfo(*static_cast<const SEISampleAspectRatioInfo*>(&sei));
     break;
-#if JVET_AA0110_PHASE_INDICATION_SEI_MESSAGE
   case SEI::PHASE_INDICATION:
     xWriteSEIPhaseIndication(*static_cast<const SEIPhaseIndication*>(&sei));
     break;
-#endif
   case SEI::ANNOTATED_REGIONS:
     xWriteSEIAnnotatedRegions(*static_cast<const SEIAnnotatedRegions*>(&sei));
     break;
@@ -171,11 +172,9 @@ void SEIWriter::xWriteSEIpayloadData(OutputBitstream &bs, const SEI& sei, HRD &h
   case SEI::NEURAL_NETWORK_POST_FILTER_ACTIVATION:
     xWriteSEINeuralNetworkPostFilterActivation(*static_cast<const SEINeuralNetworkPostFilterActivation*>(&sei));
     break;
-#if JVET_AA0102_JVET_AA2027_SEI_PROCESSING_ORDER
   case SEI::SEI_PROCESSING_ORDER:
     xWriteSEIProcessingOrder(*static_cast<const SEIProcessingOrderInfo*>(&sei));
     break;
-#endif
   default:
     THROW("Trying to write unhandled SEI message");
     break;
@@ -276,15 +275,23 @@ void SEIWriter::xWriteSEIDecodedPictureHash(const SEIDecodedPictureHash& sei)
   const char *traceString="\0";
   switch (sei.method)
   {
-    case HASHTYPE_MD5: traceString="picture_md5"; break;
-    case HASHTYPE_CRC: traceString="picture_crc"; break;
-    case HASHTYPE_CHECKSUM: traceString="picture_checksum"; break;
-    default: THROW("Unknown hash type"); break;
+  case HashType::MD5:
+    traceString = "picture_md5";
+    break;
+  case HashType::CRC:
+    traceString = "picture_crc";
+    break;
+  case HashType::CHECKSUM:
+    traceString = "picture_checksum";
+    break;
+  default:
+    THROW("Unknown hash type");
+    break;
   }
 
   if (traceString != 0) //use of this variable is needed to avoid a compiler error with G++ 4.6.1
   {
-    WRITE_CODE(sei.method, 8, "dph_sei_hash_type");
+    WRITE_CODE(to_underlying(sei.method), 8, "dph_sei_hash_type");
     WRITE_CODE(sei.singleCompFlag, 1, "dph_sei_single_component_flag");
     WRITE_CODE(0, 7, "dph_sei_reserved_zero_7bits");
     for(uint32_t i=0; i<uint32_t(sei.m_pictureHash.hash.size()); i++)
@@ -314,7 +321,7 @@ void SEIWriter::xWriteSEIDecodingUnitInfo(const SEIDecodingUnitInfo& sei, const 
   {
     WRITE_FLAG(sei.m_dpbOutputDuDelayPresentFlag, "dpb_output_du_delay_present_flag");
   }
- 
+
   if(sei.m_dpbOutputDuDelayPresentFlag)
   {
     WRITE_CODE(sei.m_picSptDpbOutputDuDelay, bp.getDpbOutputDelayDuLength(), "pic_spt_dpb_output_du_delay");
@@ -416,7 +423,7 @@ void SEIWriter::xWriteSEIPictureTiming(const SEIPictureTiming& sei, const SEIBuf
   WRITE_CODE( sei.m_auCpbRemovalDelay[bp.m_bpMaxSubLayers - 1] - 1, bp.m_cpbRemovalDelayLength,               "pt_cpb_removal_delay_minus1[bp_max_sub_layers_minus1]" );
   for (int i = temporalId; i < bp.m_bpMaxSubLayers - 1; i++)
   {
-    WRITE_FLAG(sei.m_ptSubLayerDelaysPresentFlag[i], "pt_sub_layer_delays_present_flag[i]");
+    WRITE_FLAG(sei.m_ptSubLayerDelaysPresentFlag[i], "pt_sublayer_delays_present_flag[i]");
     if (sei.m_ptSubLayerDelaysPresentFlag[i])
     {
       if (bp.m_cpbRemovalDelayDeltasPresentFlag)
@@ -787,12 +794,10 @@ void SEIWriter::xWriteByteAlign()
   }
 }
 
-#if U0033_ALTERNATIVE_TRANSFER_CHARACTERISTICS_SEI
 void SEIWriter::xWriteSEIAlternativeTransferCharacteristics(const SEIAlternativeTransferCharacteristics& sei)
 {
   WRITE_CODE(sei.m_preferredTransferCharacteristics, 8, "preferred_transfer_characteristics");
 }
-#endif
 
 void SEIWriter::xWriteSEIEquirectangularProjection(const SEIEquirectangularProjection &sei)
 {
@@ -1211,7 +1216,6 @@ void SEIWriter::xWriteSEISampleAspectRatioInfo(const SEISampleAspectRatioInfo &s
   }
 }
 
-#if JVET_AA0110_PHASE_INDICATION_SEI_MESSAGE
 void SEIWriter::xWriteSEIPhaseIndication(const SEIPhaseIndication& sei)
 {
   WRITE_CODE((uint32_t)sei.m_horPhaseNum, 8, "hor_phase_num");
@@ -1219,7 +1223,6 @@ void SEIWriter::xWriteSEIPhaseIndication(const SEIPhaseIndication& sei)
   WRITE_CODE((uint32_t)sei.m_verPhaseNum, 8, "ver_phase_num");
   WRITE_CODE((uint32_t)sei.m_verPhaseDenMinus1, 8, "ver_phase_den_minus1");
 }
-#endif
 
 void SEIWriter::xWriteSEIUserDataRegistered(const SEIUserDataRegistered &sei)
 {
@@ -1355,7 +1358,7 @@ void SEIWriter::xWriteSEIColourTransformInfo(const SEIColourTransformInfo& sei)
       WRITE_CODE(sei.m_transferFunction, 8, "colour_transform_transfer_function");
       WRITE_CODE(sei.m_matrixCoefs, 8, "colour_transform_matrix_coefficients");
     }
-    WRITE_CODE(sei.m_bitdepth - 8, 4, "colour_transform_bit_depth_minus8"); 
+    WRITE_CODE(sei.m_bitdepth - 8, 4, "colour_transform_bit_depth_minus8");
     WRITE_CODE(sei.m_log2NumberOfPointsPerLut - 1, 3, "colour_transform_log2_number_of_points_per_lut_minus1");
     WRITE_FLAG(sei.m_crossComponentFlag, "colour_transform_cross_comp_flag");
     if (sei.m_crossComponentFlag)
@@ -1408,7 +1411,6 @@ void SEIWriter::xWriteSEIShutterInterval(const SEIShutterIntervalInfo &sei)
   }
 }
 
-#if JVET_AA0102_JVET_AA2027_SEI_PROCESSING_ORDER
 void SEIWriter::xWriteSEIProcessingOrder(const SEIProcessingOrderInfo &sei)
 {
   for (uint32_t i=0; i < sei.m_posNumofSeiMessages; i++)
@@ -1417,34 +1419,147 @@ void SEIWriter::xWriteSEIProcessingOrder(const SEIProcessingOrderInfo &sei)
     WRITE_CODE(sei.m_posProcessingOrder[i], 8, "sei_processingOrder[i]");
   }
 }
-#endif
 
 void SEIWriter::xWriteSEIConstrainedRaslIndication(const SEIConstrainedRaslIndication& /*sei*/)
 {
   // intentionally empty
 }
 
+#if GREEN_METADATA_SEI_ENABLED
+void SEIWriter::xWriteSEIGreenMetadataInfo(const SEIGreenMetadataInfo& sei)
+{
+  WRITE_CODE(sei.m_greenMetadataType, 8, "green_metadata_type");
+  switch (sei.m_greenMetadataType)
+  {
+  case 0:
+    WRITE_CODE(sei.m_periodType,4, "period_type");
+    WRITE_CODE(sei.m_greenMetadataGranularityType,3, "granularity_type");
+    WRITE_CODE(sei.m_greenMetadataExtendedRepresentation,1, "extended_representation_flag");
+    
+    if (sei.m_periodType == 2)
+    {
+      WRITE_CODE(sei.m_numSeconds, 16, "num_seconds");
+    }
+    else if (sei.m_periodType == 3)
+    {
+      WRITE_CODE(sei.m_numPictures, 16, "num_pictures");
+    }
+    
+    if (sei.m_greenMetadataGranularityType == 0)
+    {
+      WRITE_CODE(sei.m_greenComplexityMetrics.portionNonZeroBlocksArea, 8, "portion_non_zero_blocks_area");
+      WRITE_CODE(sei.m_greenComplexityMetrics.portionNonZeroTransformCoefficientsArea, 8, "portion_non_zero_transform_coefficients_area");
+      WRITE_CODE(sei.m_greenComplexityMetrics.portionIntraPredictedBlocksArea, 8, "portion_intra_predicted_blocks_area");
+      WRITE_CODE(sei.m_greenComplexityMetrics.portionDeblockingInstances, 8, "portion_deblocking_instances");
+      WRITE_CODE(sei.m_greenComplexityMetrics.portionAlfInstances, 8, "portion_alf_instances");
+      
+      if(sei.m_greenMetadataExtendedRepresentation == 1)
+      {
+        if(sei.m_greenComplexityMetrics.portionNonZeroBlocksArea != 0)
+        {
+          WRITE_CODE(sei.m_greenComplexityMetrics.portionNonZero_4_8_16BlocksArea, 8, "portion_non_zero_4_8_16_blocks_area");
+          WRITE_CODE(sei.m_greenComplexityMetrics.portionNonZero_32_64_128BlocksArea, 8, "portion_non_zero_32_64_128_blocks_area");
+          WRITE_CODE(sei.m_greenComplexityMetrics.portionNonZero_256_512_1024BlocksArea, 8, "portion_non_zero_256_512_1024_blocks_area");
+          WRITE_CODE(sei.m_greenComplexityMetrics.portionNonZero_2048_4096BlocksArea, 8, "portion_non_zero_2048_4096_blocks_area");
+        }
+        
+        
+        if(sei.m_greenComplexityMetrics.portionIntraPredictedBlocksArea < 255)
+        {
+          WRITE_CODE(sei.m_greenComplexityMetrics.portionBiAndGpmPredictedBlocksArea, 8,"portion_bi_and_gpm_predicted_blocks_area");
+          WRITE_CODE(sei.m_greenComplexityMetrics.portionBdofBlocksArea, 8,"portion_bdof_blocks_area");
+        }
+        
+        WRITE_CODE(sei.m_greenComplexityMetrics.portionSaoInstances, 8, "portion_sao_instances");
+      }
+    }
+    
+    break;
+  case 1:
+    int xsdSubpicNumberMinus1 = 0;
+    WRITE_CODE(xsdSubpicNumberMinus1, 16, "xsd_subpic_number_minus1");
+    for (int i = 0; i <= xsdSubpicNumberMinus1; i++)
+    {
+      int xsdMetricNumberMinus1 = -1;
+      WRITE_CODE(sei.m_xsdSubPicIdc, 16, "xsd_subpic_idc[i]");
+      std::vector <int> xsdMetricArray;
+      if (sei.m_xsdMetricTypePSNR)
+      {
+        xsdMetricNumberMinus1++;
+        xsdMetricArray.push_back(0);
+      }
+      if (sei.m_xsdMetricTypeSSIM)
+      {
+        xsdMetricNumberMinus1++;
+        xsdMetricArray.push_back(1);
+      }
+  
+      if (sei.m_xsdMetricTypeWPSNR)
+      {
+        xsdMetricNumberMinus1++;
+        xsdMetricArray.push_back(2);
+      }
+  
+      if (sei.m_xsdMetricTypeWSPSNR)
+      {
+        xsdMetricNumberMinus1++;
+        xsdMetricArray.push_back(3);
+      }
+      
+      WRITE_CODE(xsdMetricNumberMinus1, 8, "xsd_metric_number_minus1[i]");
+      for (int j = 0; j <= xsdMetricNumberMinus1; j++)
+      {
+        if (xsdMetricArray[j] == 0)
+        {
+          WRITE_CODE(0, 8, "xsd_metric_type");
+          WRITE_CODE(sei.m_xsdMetricValuePSNR, 16, "xsd_metric_type[i][j]");
+        }
+        else if (xsdMetricArray[j] == 1)
+        {
+          WRITE_CODE(1, 8, "xsd_metric_type");
+          WRITE_CODE(sei.m_xsdMetricValueSSIM, 16, "xsd_metric_type[i][j]");
+        }
+        else if (xsdMetricArray[j] == 2)
+        {
+          WRITE_CODE(3, 8, "xsd_metric_type");
+          WRITE_CODE(sei.m_xsdMetricValueWPSNR, 16, "xsd_metric_type[i][j]");
+        }
+        else if (xsdMetricArray[j] == 3)
+        {
+          WRITE_CODE(4, 8, "xsd_metric_type");
+          WRITE_CODE(sei.m_xsdMetricValueWSPSNR, 16, "xsd_metric_type[i][j]");
+        }
+      }
+    }
+    break;
+  }
+}
+#endif
+
+
 void SEIWriter::xWriteSEINeuralNetworkPostFilterCharacteristics(const SEINeuralNetworkPostFilterCharacteristics &sei)
 {
   WRITE_UVLC(sei.m_id, "nnpfc_id");
   WRITE_UVLC(sei.m_modeIdc, "nnpfc_mode_idc");
-#if JVET_AA0056_GATING_FILTER_CHARACTERISTICS
+#if JVET_AB0047_MOVE_GATED_SYNTAX_OF_NNPFC_URIS_AFTER_NNPFC_MODEIDC
+  if (sei.m_modeIdc == POST_FILTER_MODE::URI)
+  {
+    while (!isByteAligned())
+    {
+      WRITE_FLAG(0, "nnpfc_reserved_zero_bit");
+    }
+    WRITE_STRING(sei.m_uriTag, "nnpfc_uri_tag");
+    WRITE_STRING(sei.m_uri, "nnpfc_uri");
+  }
+#endif
   WRITE_FLAG(sei.m_purposeAndFormattingFlag, "nnpfc_purpose_and_formatting_flag");
   if (sei.m_purposeAndFormattingFlag)
-#else
-  if (sei.m_modeIdc == 1)
-#endif
   {
     WRITE_UVLC(sei.m_purpose, "nnpfc_purpose");
 
     if(sei.m_purpose == 2 || sei.m_purpose == 4)
     {
-#if JVET_AA0054_CHROMA_FORMAT_FLAG
       WRITE_FLAG(sei.m_outSubCFlag, "nnpfc_out_sub_c_flag");
-#else
-      WRITE_FLAG(sei.m_outSubWidthCFlag, "nnpfc_out_sub_width_c_flag");
-      WRITE_FLAG(sei.m_outSubHeightCFlag, "nnpfc_out_sub_height_c_flag");
-#endif
     }
     if(sei.m_purpose == 3 || sei.m_purpose == 4)
     {
@@ -1459,16 +1574,15 @@ void SEIWriter::xWriteSEINeuralNetworkPostFilterCharacteristics(const SEINeuralN
     {
       WRITE_UVLC(sei.m_inpTensorBitDepthMinus8, "nnpfc_inp_tensor_bitdepth_minus8");
     }
-#if JVET_AA0100_SEPERATE_COLOR_CHARACTERISTICS
-    WRITE_UVLC(sei.m_AuxInpIdc,"nnpfc_aux_inp_idc");
-    WRITE_FLAG(sei.m_SepColDescriptionFlag,"nnpfc_sep_col_desc_flag");
+    WRITE_UVLC(sei.m_auxInpIdc, "nnpfc_aux_inp_idc");
+    WRITE_FLAG(sei.m_sepColDescriptionFlag, "nnpfc_sep_col_desc_flag");
 
-    if (sei.m_SepColDescriptionFlag){
-      WRITE_CODE(sei.m_ColPrimaries,8,"nnpfc_col_primaries");
-      WRITE_CODE(sei.m_TransCharacteristics,8,"nnpfc_trans_characteristics");
-      WRITE_CODE(sei.m_MatrixCoeffs,8,"nnpfc_matrix_coeffs");
+    if (sei.m_sepColDescriptionFlag)
+    {
+      WRITE_CODE(sei.m_colPrimaries, 8, "nnpfc_col_primaries");
+      WRITE_CODE(sei.m_transCharacteristics, 8, "nnpfc_trans_characteristics");
+      WRITE_CODE(sei.m_matrixCoeffs, 8, "nnpfc_matrix_coeffs");
     }
-#endif
 
     WRITE_UVLC(sei.m_inpOrderIdc, "nnpfc_inp_order_idc");
     WRITE_UVLC(sei.m_outSampleIdc, "nnpfc_out_sample_idc");
@@ -1484,14 +1598,12 @@ void SEIWriter::xWriteSEINeuralNetworkPostFilterCharacteristics(const SEINeuralN
     WRITE_UVLC(sei.m_patchHeightMinus1, "nnpfc_patch_height_minus1");
     WRITE_UVLC(sei.m_overlap, "nnpfc_overlap");
     WRITE_UVLC(sei.m_paddingType, "nnpfc_padding_type");
-#if JVET_AA0055_SIGNAL_ADDITIONAL_PADDING
     if (sei.m_paddingType == NNPC_PaddingType::FIXED_PADDING)
     {
       WRITE_UVLC(sei.m_lumaPadding, "nnpfc_luma_padding_val");
       WRITE_UVLC(sei.m_cbPadding, "nnpfc_cb_padding_val");
       WRITE_UVLC(sei.m_crPadding, "nnpfc_cr_padding_val");
     }
-#endif
 
     WRITE_UVLC(sei.m_complexityIdc, "nnpfc_complexity_idc");
     if(sei.m_complexityIdc > 0)
@@ -1499,7 +1611,7 @@ void SEIWriter::xWriteSEINeuralNetworkPostFilterCharacteristics(const SEINeuralN
       xWriteNNPFCComplexityElement(sei);
     }
   }
-#if JVET_AA0054_SPECIFY_NN_POST_FILTER_DATA
+#if !JVET_AB0047_MOVE_GATED_SYNTAX_OF_NNPFC_URIS_AFTER_NNPFC_MODEIDC
   if (sei.m_modeIdc == POST_FILTER_MODE::URI)
   {
     while (!isByteAligned())
@@ -1527,21 +1639,12 @@ void SEIWriter::xWriteNNPFCComplexityElement(const SEINeuralNetworkPostFilterCha
 {
   if(sei.m_complexityIdc == 1)
   {
-#if JVET_AA0055_SUPPORT_BINARY_NEURAL_NETWORK
     WRITE_CODE(sei.m_parameterTypeIdc, 2, "nnpfc_parameter_type_idc");
     if (sei.m_parameterTypeIdc != 2)
     {
       WRITE_CODE(sei.m_log2ParameterBitLengthMinus3, 2, "nnpfc_log2_parameter_bit_length_minus3");
   }
-#else
-    WRITE_FLAG(sei.m_parameterTypeFlag, "nnpfc_parameter_type_flag");
-    WRITE_CODE(sei.m_log2ParameterBitLengthMinus3, 2, "nnpfc_log2_parameter_bit_length_minus3");
-#endif
-#if JVET_AA0067_NNPFC_SEI_FIX
     WRITE_CODE(sei.m_numParametersIdc, 6, "nnpfc_num_parameters_idc");
-#else
-    WRITE_CODE(sei.m_numParametersIdc, 8, "nnpfc_num_parameters_idc");
-#endif
     WRITE_UVLC(sei.m_numKmacOperationsIdc, "nnpfc_num_kmac_operations_idc");
   }
 }

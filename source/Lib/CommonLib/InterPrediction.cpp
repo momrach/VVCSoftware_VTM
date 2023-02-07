@@ -228,13 +228,13 @@ void InterPrediction::init( RdCost* pcRdCost, ChromaFormat chromaFormatIDC, cons
   {
     m_storedMv = new Mv[MVBUFFER_SIZE*MVBUFFER_SIZE];
   }
-  if (m_IBCBufferWidth != g_IBCBufferSize / ctuSize)
+  if (m_IBCBufferWidth != IBC_BUFFER_SIZE / ctuSize)
   {
     m_IBCBuffer.destroy();
   }
   if (m_IBCBuffer.bufs.empty())
   {
-    m_IBCBufferWidth = g_IBCBufferSize / ctuSize;
+    m_IBCBufferWidth = IBC_BUFFER_SIZE / ctuSize;
     m_IBCBuffer.create(UnitArea(chromaFormatIDC, Area(0, 0, m_IBCBufferWidth, ctuSize)));
   }
 }
@@ -278,9 +278,9 @@ bool InterPrediction::xCheckIdenticalMotion( const PredictionUnit &pu )
   return false;
 }
 
-void InterPrediction::xSubPuMC( PredictionUnit& pu, PelUnitBuf& predBuf, const RefPicList &eRefPicList /*= REF_PIC_LIST_X*/, const bool luma /*= true*/, const bool chroma /*= true*/)
+void InterPrediction::xSubPuMC(PredictionUnit &pu, PelUnitBuf &predBuf, const RefPicList &eRefPicList, const bool luma,
+                               const bool chroma)
 {
-
   // compute the location of the current PU
   Position puPos    = pu.lumaPos();
   Size puSize       = pu.lumaSize();
@@ -347,7 +347,7 @@ void InterPrediction::xSubPuMC( PredictionUnit& pu, PelUnitBuf& predBuf, const R
       PelUnitBuf subPredBuf = predBuf.subBuf(UnitAreaRelative(pu, subPu));
       subPu.mmvdEncOptMode = 0;
       subPu.mvRefine = false;
-      motionCompensation(subPu, subPredBuf, eRefPicList, luma, chroma);
+      motionCompensation(subPu, subPredBuf, eRefPicList, luma, chroma, nullptr);
       secDim = later - secStep;
     }
   }
@@ -444,7 +444,9 @@ void InterPrediction::xSubPuBio(PredictionUnit &pu, PelUnitBuf &predBuf, const R
         motionCompensation(subPu, subPredBuf, eRefPicList, true, true, &subPredBufTmp);
       }
       else
-      motionCompensation(subPu, subPredBuf, eRefPicList);
+      {
+        motionCompensation(subPu, subPredBuf, eRefPicList);
+      }
     }
   }
   JVET_J0090_SET_CACHE_ENABLE(true);
@@ -517,7 +519,7 @@ void InterPrediction::xPredInterUni(const PredictionUnit &pu, const RefPicList &
       {
         xPredInterBlk(compID, pu, pu.cu->slice->getRefPic(eRefPicList, refIdx)->unscaledPic, mv[0], pcYuvPred, bi,
                       pu.cu->slice->clpRng(compID), bioApplied, isIBC,
-                      pu.cu->slice->getScalingRatio(eRefPicList, refIdx));
+                      pu.cu->slice->getScalingRatio(eRefPicList, refIdx), 0, 0, false, nullptr, 0);
       }
     }
   }
@@ -528,16 +530,15 @@ void InterPrediction::xPredInterBi(PredictionUnit &pu, PelUnitBuf &pcYuvPred, co
 {
   const PPS   &pps   = *pu.cs->pps;
   const Slice &slice = *pu.cs->slice;
-  CHECK( !pu.cu->affine && pu.refIdx[0] >= 0 && pu.refIdx[1] >= 0 && ( pu.lwidth() + pu.lheight() == 12 ), "invalid 4x8/8x4 bi-predicted blocks" );
 
-  int refIdx0 = pu.refIdx[REF_PIC_LIST_0];
-  int refIdx1 = pu.refIdx[REF_PIC_LIST_1];
+  const int refIdx0 = pu.refIdx[REF_PIC_LIST_0];
+  const int refIdx1 = pu.refIdx[REF_PIC_LIST_1];
 
-  const WPScalingParam *wp0 = pu.cs->slice->getWpScaling(REF_PIC_LIST_0, refIdx0);
-  const WPScalingParam *wp1 = pu.cs->slice->getWpScaling(REF_PIC_LIST_1, refIdx1);
+  CHECK(!pu.cu->affine && refIdx0 >= 0 && refIdx1 >= 0 && pu.lwidth() + pu.lheight() == 12,
+        "invalid 4x8/8x4 bi-predicted blocks");
 
   bool bioApplied = false;
-  if (pu.cs->sps->getBDOFEnabledFlag() && (!pu.cs->picHeader->getBdofDisabledFlag()))
+  if (pu.cs->sps->getBDOFEnabledFlag() && !pu.cs->picHeader->getBdofDisabledFlag())
   {
     if (pu.cu->affine || m_subPuMC)
     {
@@ -545,42 +546,15 @@ void InterPrediction::xPredInterBi(PredictionUnit &pu, PelUnitBuf &pcYuvPred, co
     }
     else
     {
-      const bool biocheck0 =
-        !((WPScalingParam::isWeighted(wp0) || WPScalingParam::isWeighted(wp1)) && slice.getSliceType() == B_SLICE);
-      const bool biocheck1 = !(pps.getUseWP() && slice.getSliceType() == P_SLICE);
-      if (biocheck0
-        && biocheck1
-        && PU::isBiPredFromDifferentDirEqDistPoc(pu)
-        && (pu.Y().height >= 8)
-        && (pu.Y().width >= 8)
-        && ((pu.Y().height * pu.Y().width) >= 128)
-       )
-      {
-        bioApplied = true;
-      }
-    }
-
-    if (bioApplied && pu.ciipFlag)
-    {
-      bioApplied = false;
-    }
-
-    if (bioApplied && pu.cu->smvdMode)
-    {
-      bioApplied = false;
-    }
-
-    if (pu.cu->cs->sps->getUseBcw() && bioApplied && pu.cu->bcwIdx != BCW_DEFAULT)
-    {
-      bioApplied = false;
+      bioApplied = PU::isSimpleSymmetricBiPred(pu) && PU::dmvrBdofSizeCheck(pu) && !pu.ciipFlag && !pu.cu->smvdMode;
     }
   }
   if (pu.mmvdEncOptMode == 2 && pu.mmvdMergeFlag)
   {
     bioApplied = false;
   }
-  bool dmvrApplied = false;
-  dmvrApplied = (pu.mvRefine) && PU::checkDMVRCondition(pu);
+
+  bool dmvrApplied = (pu.mvRefine) && PU::checkDMVRCondition(pu);
 
   bool refIsScaled = ( refIdx0 < 0 ? false : pu.cu->slice->getRefPic( REF_PIC_LIST_0, refIdx0 )->isRefScaled( pu.cs->pps ) ) ||
                      ( refIdx1 < 0 ? false : pu.cu->slice->getRefPic( REF_PIC_LIST_1, refIdx1 )->isRefScaled( pu.cs->pps ) );
@@ -666,12 +640,13 @@ void InterPrediction::xPredInterBi(PredictionUnit &pu, PelUnitBuf &pcYuvPred, co
     }
     else
     {
-      xWeightedAverage( pu, srcPred0, srcPred1, pcYuvPred, slice.getSPS()->getBitDepths(), slice.clpRngs(), bioApplied, lumaOnly, chromaOnly, yuvPredTmp );
+      xWeightedAverage(pu, srcPred0, srcPred1, pcYuvPred, slice.getSPS()->getBitDepths(), slice.clpRngs(), bioApplied,
+                       lumaOnly, chromaOnly, yuvPredTmp);
     }
   }
 }
 
-void InterPrediction::xPredInterBlk(const ComponentID &compID, const PredictionUnit &pu, const Picture *refPic,
+void InterPrediction::xPredInterBlk(const ComponentID compID, const PredictionUnit &pu, const Picture *refPic,
                                     const Mv &_mv, PelUnitBuf &dstPic, const bool bi, const ClpRng &clpRng,
                                     const bool bioApplied, bool isIBC, const std::pair<int, int> scalingRatio,
                                     SizeType dmvrWidth, SizeType dmvrHeight, bool bilinearMC, Pel *srcPadBuf,
@@ -1428,7 +1403,7 @@ void InterPrediction::xWeightedAverage(const PredictionUnit &pu, const CPelUnitB
   }
 }
 
-void InterPrediction::motionCompensation(PredictionUnit &pu, PelUnitBuf &predBuf, const RefPicList &eRefPicList,
+void InterPrediction::motionCompensation(PredictionUnit &pu, PelUnitBuf &predBuf, const RefPicList eRefPicList,
                                          const bool luma, const bool chroma, PelUnitBuf *predBufWOBIO)
 {
   // Note: there appears to be an interaction with weighted prediction that
@@ -1464,7 +1439,7 @@ void InterPrediction::motionCompensation(PredictionUnit &pu, PelUnitBuf &predBuf
   if( eRefPicList != REF_PIC_LIST_X )
   {
     CHECK(predBufWOBIO != nullptr, "the case should not happen!");
-    if ((CU::isIBC(*pu.cu) == false) && ((sliceType == P_SLICE && pps.getUseWP()) || (sliceType == B_SLICE && pps.getWPBiPred())))
+    if (!CU::isIBC(*pu.cu) && ((sliceType == P_SLICE && pps.getUseWP()) || (sliceType == B_SLICE && pps.getWPBiPred())))
     {
       xPredInterUni(pu, eRefPicList, predBuf, true, false, luma, chroma);
       xWeightedPredictionUni(pu, predBuf, eRefPicList, predBuf, -1, m_maxCompIDToPred, (luma && !chroma),
@@ -1477,16 +1452,13 @@ void InterPrediction::motionCompensation(PredictionUnit &pu, PelUnitBuf &predBuf
   }
   else
   {
-    CHECK( !pu.cu->affine && pu.refIdx[0] >= 0 && pu.refIdx[1] >= 0 && ( pu.lwidth() + pu.lheight() == 12 ), "invalid 4x8/8x4 bi-predicted blocks" );
-    int refIdx0 = pu.refIdx[REF_PIC_LIST_0];
-    int refIdx1 = pu.refIdx[REF_PIC_LIST_1];
-
-    const WPScalingParam *wp0 = pu.cs->slice->getWpScaling(REF_PIC_LIST_0, refIdx0);
-    const WPScalingParam *wp1 = pu.cs->slice->getWpScaling(REF_PIC_LIST_1, refIdx1);
+    const int refIdx0 = pu.refIdx[REF_PIC_LIST_0];
+    const int refIdx1 = pu.refIdx[REF_PIC_LIST_1];
+    CHECK(!pu.cu->affine && refIdx0 >= 0 && refIdx1 >= 0 && pu.lwidth() + pu.lheight() == 12,
+          "invalid 4x8/8x4 bi-predicted blocks");
 
     bool bioApplied = false;
-    const Slice &slice = *pu.cs->slice;
-    if (pu.cs->sps->getBDOFEnabledFlag() && (!pu.cs->picHeader->getBdofDisabledFlag()))
+    if (pu.cs->sps->getBDOFEnabledFlag() && !pu.cs->picHeader->getBdofDisabledFlag())
     {
       if (pu.cu->affine || m_subPuMC)
       {
@@ -1494,34 +1466,9 @@ void InterPrediction::motionCompensation(PredictionUnit &pu, PelUnitBuf &predBuf
       }
       else
       {
-        const bool biocheck0 =
-          !((WPScalingParam::isWeighted(wp0) || WPScalingParam::isWeighted(wp1)) && slice.getSliceType() == B_SLICE);
-        const bool biocheck1 = !(pps.getUseWP() && slice.getSliceType() == P_SLICE);
-        if (biocheck0
-          && biocheck1
-          && PU::isBiPredFromDifferentDirEqDistPoc(pu)
-          && (pu.Y().height >= 8)
-          && (pu.Y().width >= 8)
-          && ((pu.Y().height * pu.Y().width) >= 128)
-          )
-        {
-          bioApplied = true;
-        }
+        bioApplied = PU::isSimpleSymmetricBiPred(pu) && PU::dmvrBdofSizeCheck(pu) && !pu.ciipFlag && !pu.cu->smvdMode;
       }
 
-      if (bioApplied && pu.ciipFlag)
-      {
-        bioApplied = false;
-      }
-
-      if (bioApplied && pu.cu->smvdMode)
-      {
-        bioApplied = false;
-      }
-      if (pu.cu->cs->sps->getUseBcw() && bioApplied && pu.cu->bcwIdx != BCW_DEFAULT)
-      {
-        bioApplied = false;
-      }
       if (pu.mmvdEncOptMode == 2 && pu.mmvdMergeFlag)
       {
         bioApplied = false;
@@ -1531,8 +1478,7 @@ void InterPrediction::motionCompensation(PredictionUnit &pu, PelUnitBuf &predBuf
     bool refIsScaled = ( refIdx0 < 0 ? false : pu.cu->slice->getRefPic( REF_PIC_LIST_0, refIdx0 )->isRefScaled( pu.cs->pps ) ) ||
                        ( refIdx1 < 0 ? false : pu.cu->slice->getRefPic( REF_PIC_LIST_1, refIdx1 )->isRefScaled( pu.cs->pps ) );
     bioApplied = refIsScaled ? false : bioApplied;
-    bool dmvrApplied = false;
-    dmvrApplied = (pu.mvRefine) && PU::checkDMVRCondition(pu);
+    bool dmvrApplied = (pu.mvRefine) && PU::checkDMVRCondition(pu);
     if ((pu.lumaSize().width > MAX_BDOF_APPLICATION_REGION || pu.lumaSize().height > MAX_BDOF_APPLICATION_REGION) && pu.mergeType != MRG_TYPE_SUBPU_ATMVP && (bioApplied && !dmvrApplied))
     {
       xSubPuBio(pu, predBuf, eRefPicList, predBufWOBIO);
@@ -1548,7 +1494,9 @@ void InterPrediction::motionCompensation(PredictionUnit &pu, PelUnitBuf &predBuf
       {
         xPredInterUni(pu, REF_PIC_LIST_0, predBuf, false, false, luma, chroma);
         if (predBufWOBIO)
+        {
           predBufWOBIO->copyFrom(predBuf, (luma && !chroma), (chroma && !luma));
+        }
       }
       else
       {
@@ -1559,23 +1507,23 @@ void InterPrediction::motionCompensation(PredictionUnit &pu, PelUnitBuf &predBuf
   return;
 }
 
-void InterPrediction::motionCompensation(CodingUnit &cu, const RefPicList &eRefPicList, const bool luma,
+void InterPrediction::motionCompensateCu(CodingUnit &cu, const RefPicList eRefPicList, const bool luma,
                                          const bool chroma)
 {
   for( auto &pu : CU::traversePUs( cu ) )
   {
     PelUnitBuf predBuf = cu.cs->getPredBuf( pu );
     pu.mvRefine = true;
-    motionCompensation(pu, predBuf, eRefPicList, luma, chroma);
+    motionCompensation(pu, predBuf, eRefPicList, luma, chroma, nullptr);
     pu.mvRefine = false;
   }
 }
 
-void InterPrediction::motionCompensation(PredictionUnit &pu, const RefPicList &eRefPicList, const bool luma,
+void InterPrediction::motionCompensatePu(PredictionUnit &pu, const RefPicList eRefPicList, const bool luma,
                                          const bool chroma)
 {
   PelUnitBuf predBuf = pu.cs->getPredBuf( pu );
-  motionCompensation(pu, predBuf, eRefPicList, luma, chroma);
+  motionCompensation(pu, predBuf, eRefPicList, luma, chroma, nullptr);
 }
 
 int InterPrediction::rightShiftMSB(int numer, int denom)
@@ -1597,7 +1545,8 @@ void InterPrediction::motionCompensationGeo( CodingUnit &cu, MergeCtx &geoMrgCtx
 
     geoMrgCtx.setMergeInfo( pu, candIdx0 );
     PU::spanMotionInfo( pu );
-    motionCompensation(pu, tmpGeoBuf0, REF_PIC_LIST_X, true, isChromaEnabled(pu.chromaFormat)); // TODO: check 4:0:0 interaction with weighted prediction.
+    // TODO: check 4:0:0 interaction with weighted prediction.
+    motionCompensation(pu, tmpGeoBuf0, REF_PIC_LIST_X, true, isChromaEnabled(pu.chromaFormat), nullptr);
     if( g_mctsDecCheckEnabled && !MCTSHelper::checkMvBufferForMCTSConstraint( pu, true ) )
     {
       printf( "DECODER_GEO_PU: pu motion vector across tile boundaries (%d,%d,%d,%d)\n", pu.lx(), pu.ly(), pu.lwidth(), pu.lheight() );
@@ -1605,7 +1554,8 @@ void InterPrediction::motionCompensationGeo( CodingUnit &cu, MergeCtx &geoMrgCtx
 
     geoMrgCtx.setMergeInfo( pu, candIdx1 );
     PU::spanMotionInfo( pu );
-    motionCompensation(pu, tmpGeoBuf1, REF_PIC_LIST_X, true, isChromaEnabled(pu.chromaFormat)); // TODO: check 4:0:0 interaction with weighted prediction.
+    // TODO: check 4:0:0 interaction with weighted prediction.
+    motionCompensation(pu, tmpGeoBuf1, REF_PIC_LIST_X, true, isChromaEnabled(pu.chromaFormat), nullptr);
     if( g_mctsDecCheckEnabled && !MCTSHelper::checkMvBufferForMCTSConstraint( pu, true ) )
     {
       printf( "DECODER_GEO_PU: pu motion vector across tile boundaries (%d,%d,%d,%d)\n", pu.lx(), pu.ly(), pu.lwidth(), pu.lheight() );
@@ -1734,11 +1684,8 @@ inline int32_t div_for_maxq7(int64_t N, int64_t D)
   {
     q++;
   }
-  if (sign)
-  {
-    return (-q);
-  }
-  return(q);
+
+  return sign ? -q : q;
 }
 
 void xSubPelErrorSrfc(uint64_t *sadBuffer, int32_t *deltaMv)
@@ -2163,7 +2110,8 @@ void InterPrediction::xProcessDMVR(PredictionUnit& pu, PelUnitBuf &pcYuvDst, con
 
         subPredBuf.bufs[COMPONENT_Cr].buf = pcYuvDst.bufs[COMPONENT_Cr].buf + (xStart >> scaleX) + ((yStart >> scaleY) * dstStride[COMPONENT_Cr]);
         }
-        xWeightedAverage(subPu, srcPred0, srcPred1, subPredBuf, subPu.cu->slice->getSPS()->getBitDepths(), subPu.cu->slice->clpRngs(), bioAppliedType[num]);
+        xWeightedAverage(subPu, srcPred0, srcPred1, subPredBuf, subPu.cu->slice->getSPS()->getBitDepths(),
+                         subPu.cu->slice->clpRngs(), bioAppliedType[num], false, false, nullptr);
         num++;
       }
     }
@@ -2365,40 +2313,50 @@ bool InterPrediction::xPredInterBlkRPR(const std::pair<int, int> &scalingRatio, 
       }
     }
     const int posShift = SCALE_RATIO_BITS - 4;
-    int stepX = ( scalingRatio.first + 8 ) >> 4;
-    int stepY = ( scalingRatio.second + 8 ) >> 4;
-    int64_t x0Int;
-    int64_t y0Int;
-    int offX = 1 << ( posShift - shiftHor - 1 );
-    int offY = 1 << ( posShift - shiftVer - 1 );
 
-    const int64_t posX = ( ( blk.pos().x << ::getComponentScaleX( compID, chFmt ) ) - ( pps.getScalingWindow().getWindowLeftOffset() * SPS::getWinUnitX( chFmt ) ) ) >> ::getComponentScaleX( compID, chFmt );
-    const int64_t posY = ( ( blk.pos().y << ::getComponentScaleY( compID, chFmt ) ) - ( pps.getScalingWindow().getWindowTopOffset()  * SPS::getWinUnitY( chFmt ) ) ) >> ::getComponentScaleY( compID, chFmt );
+    const int stepX = (scalingRatio.first + 8) >> 4;
+    const int stepY = (scalingRatio.second + 8) >> 4;
+
+    const int offX = 1 << (posShift - shiftHor - 1);
+    const int offY = 1 << (posShift - shiftVer - 1);
+
+    const uint32_t scaleX = ::getComponentScaleX(compID, chFmt);
+    const uint32_t scaleY = ::getComponentScaleY(compID, chFmt);
+
+    const int64_t posX =
+      ((blk.pos().x << scaleX) - (pps.getScalingWindow().getWindowLeftOffset() * SPS::getWinUnitX(chFmt))) >> scaleX;
+    const int64_t posY =
+      ((blk.pos().y << scaleY) - (pps.getScalingWindow().getWindowTopOffset() * SPS::getWinUnitY(chFmt))) >> scaleY;
 
     int addX = isLuma( compID ) ? 0 : int( 1 - refPic->cs->sps->getHorCollocatedChromaFlag() ) * 8 * ( scalingRatio.first - SCALE_1X.first );
     int addY = isLuma( compID ) ? 0 : int( 1 - refPic->cs->sps->getVerCollocatedChromaFlag() ) * 8 * ( scalingRatio.second - SCALE_1X.second );
 
     int boundLeft   = 0;
-    int boundRight  = refPicWidth >> ::getComponentScaleX( compID, chFmt );
+    int boundRight  = refPicWidth >> scaleX;
     int boundTop    = 0;
-    int boundBottom = refPicHeight >> ::getComponentScaleY( compID, chFmt );
+    int boundBottom = refPicHeight >> scaleY;
     if( refPic->subPictures.size() > 1 )
     {
       const SubPic& curSubPic = pps.getSubPicFromPos(blk.lumaPos());
       if( curSubPic.getTreatedAsPicFlag() )
       {
-        boundLeft   = curSubPic.getSubPicLeft()   >> ::getComponentScaleX( compID, chFmt );
-        boundRight  = curSubPic.getSubPicRight()  >> ::getComponentScaleX( compID, chFmt );
-        boundTop    = curSubPic.getSubPicTop()    >> ::getComponentScaleY( compID, chFmt );
-        boundBottom = curSubPic.getSubPicBottom() >> ::getComponentScaleY( compID, chFmt );
+        boundLeft   = curSubPic.getSubPicLeft() >> scaleX;
+        boundRight  = curSubPic.getSubPicRight() >> scaleX;
+        boundTop    = curSubPic.getSubPicTop() >> scaleY;
+        boundBottom = curSubPic.getSubPicBottom() >> scaleY;
       }
     }
 
-    x0Int = ( ( posX << ( 4 + ::getComponentScaleX( compID, chFmt ) ) ) + mv.getHor() ) * (int64_t)scalingRatio.first + addX;
-    x0Int = SIGN( x0Int ) * ( ( llabs( x0Int ) + ( (long long)1 << ( 7 + ::getComponentScaleX( compID, chFmt ) ) ) ) >> ( 8 + ::getComponentScaleX( compID, chFmt ) ) ) + ( ( refPic->getScalingWindow().getWindowLeftOffset() * SPS::getWinUnitX( chFmt ) ) << ( ( posShift - ::getComponentScaleX( compID, chFmt ) ) ) );
+    int64_t x0Int;
+    int64_t y0Int;
 
-    y0Int = ( ( posY << ( 4 + ::getComponentScaleY( compID, chFmt ) ) ) + mv.getVer() ) * (int64_t)scalingRatio.second + addY;
-    y0Int = SIGN( y0Int ) * ( ( llabs( y0Int ) + ( (long long)1 << ( 7 + ::getComponentScaleY( compID, chFmt ) ) ) ) >> ( 8 + ::getComponentScaleY( compID, chFmt ) ) ) + ( ( refPic->getScalingWindow().getWindowTopOffset() * SPS::getWinUnitY( chFmt ) ) << ( ( posShift - ::getComponentScaleY( compID, chFmt ) ) ) );
+    x0Int = ((posX << (4 + scaleX)) + mv.getHor()) * (int64_t) scalingRatio.first + addX;
+    x0Int = sgn2(x0Int) * ((abs(x0Int) + (1ull << (7 + scaleX))) >> (8 + scaleX))
+            + ((refPic->getScalingWindow().getWindowLeftOffset() * SPS::getWinUnitX(chFmt)) << ((posShift - scaleX)));
+
+    y0Int = ((posY << (4 + scaleY)) + mv.getVer()) * (int64_t) scalingRatio.second + addY;
+    y0Int = sgn2(y0Int) * ((abs(y0Int) + (1ull << (7 + scaleY))) >> (8 + scaleY))
+            + ((refPic->getScalingWindow().getWindowTopOffset() * SPS::getWinUnitY(chFmt)) << ((posShift - scaleY)));
 
     const int extSize = isLuma( compID ) ? 1 : 2;
     int vFilterSize = isLuma( compID ) ? NTAPS_LUMA : NTAPS_CHROMA;

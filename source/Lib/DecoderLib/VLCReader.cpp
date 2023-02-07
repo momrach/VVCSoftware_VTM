@@ -97,7 +97,6 @@ void  VLCReader::xReadFlagTr(uint32_t& rValue, const char *pSymbolName)
   DTRACE( g_trace_ctx, D_HEADER, "%-50s u(1)  : %d\n", pSymbolName, rValue );
 }
 
-#if JVET_AA0054_SPECIFY_NN_POST_FILTER_DATA
 void  VLCReader::xReadStringTr(std::string& rValue, const char* pSymbolName)
 {
 #if RExt__DECODER_DEBUG_BIT_STATISTICS
@@ -105,9 +104,8 @@ void  VLCReader::xReadStringTr(std::string& rValue, const char* pSymbolName)
 #else
   xReadString(rValue);
 #endif
-  DTRACE(g_trace_ctx, D_HEADER, "%-50s u(1)  : %s\n", pSymbolName, rValue);
+  DTRACE(g_trace_ctx, D_HEADER, "%-50s u(1)  : %s\n", pSymbolName, rValue.c_str());
 }
-#endif
 
 #endif
 
@@ -240,7 +238,6 @@ void VLCReader::xReadFlag (uint32_t& ruiCode)
   CodingStatistics::IncrementStatisticEP(pSymbolName, 1, int(/*ruiCode*/0));
 #endif
 }
-#if JVET_AA0054_SPECIFY_NN_POST_FILTER_DATA
 #if RExt__DECODER_DEBUG_BIT_STATISTICS
 void VLCReader::xReadString(std::string& code, const char* symbolName)
 #else
@@ -256,9 +253,7 @@ void VLCReader::xReadString(std::string& code)
     codeIn = (char*)&uiCode;
     code.append(codeIn);
   }
-
 }
-#endif
 
 void VLCReader::xReadRbspTrailingBits()
 {
@@ -744,71 +739,71 @@ void HLSyntaxReader::parsePPS( PPS* pcPPS )
   pcPPS->setPPSChromaToolFlag(uiCode ? true : false);
   if (pcPPS->getPPSChromaToolFlag())
   {
-  READ_SVLC( iCode, "pps_cb_qp_offset");
-  pcPPS->setQpOffset(COMPONENT_Cb, iCode);
-  CHECK( pcPPS->getQpOffset(COMPONENT_Cb) < -12, "Invalid Cb QP offset" );
-  CHECK( pcPPS->getQpOffset(COMPONENT_Cb) >  12, "Invalid Cb QP offset" );
+    READ_SVLC(iCode, "pps_cb_qp_offset");
+    pcPPS->setQpOffset(COMPONENT_Cb, iCode);
+    CHECK(pcPPS->getQpOffset(COMPONENT_Cb) < -12, "Invalid Cb QP offset");
+    CHECK(pcPPS->getQpOffset(COMPONENT_Cb) > 12, "Invalid Cb QP offset");
 
-  READ_SVLC( iCode, "pps_cr_qp_offset");
-  pcPPS->setQpOffset(COMPONENT_Cr, iCode);
-  CHECK( pcPPS->getQpOffset(COMPONENT_Cr) < -12, "Invalid Cr QP offset" );
-  CHECK( pcPPS->getQpOffset(COMPONENT_Cr) >  12, "Invalid Cr QP offset" );
+    READ_SVLC(iCode, "pps_cr_qp_offset");
+    pcPPS->setQpOffset(COMPONENT_Cr, iCode);
+    CHECK(pcPPS->getQpOffset(COMPONENT_Cr) < -12, "Invalid Cr QP offset");
+    CHECK(pcPPS->getQpOffset(COMPONENT_Cr) > 12, "Invalid Cr QP offset");
 
-  READ_FLAG(uiCode, "pps_joint_cbcr_qp_offset_present_flag");
-  pcPPS->setJointCbCrQpOffsetPresentFlag(uiCode ? true : false);
+    READ_FLAG(uiCode, "pps_joint_cbcr_qp_offset_present_flag");
+    pcPPS->setJointCbCrQpOffsetPresentFlag(uiCode ? true : false);
 
-  if (pcPPS->getJointCbCrQpOffsetPresentFlag())
-  {
-    READ_SVLC(iCode, "pps_joint_cbcr_qp_offset_value");
-  }
-  else
-  {
-    iCode = 0;
-  }
-  pcPPS->setQpOffset(JOINT_CbCr, iCode);
-
-  CHECK( pcPPS->getQpOffset(JOINT_CbCr) < -12, "Invalid CbCr QP offset" );
-  CHECK( pcPPS->getQpOffset(JOINT_CbCr) >  12, "Invalid CbCr QP offset" );
-
-  CHECK(MAX_NUM_COMPONENT>3, "Invalid maximal number of components");
-
-  READ_FLAG( uiCode, "pps_slice_chroma_qp_offsets_present_flag" );
-  pcPPS->setSliceChromaQpFlag( uiCode ? true : false );
-
-  READ_FLAG( uiCode, "pps_cu_chroma_qp_offset_list_enabled_flag");
-  if (uiCode == 0)
-  {
-    pcPPS->clearChromaQpOffsetList();
-  }
-  else
-  {
-    uint32_t tableSizeMinus1 = 0;
-    READ_UVLC(tableSizeMinus1, "pps_chroma_qp_offset_list_len_minus1");
-    CHECK(tableSizeMinus1 >= MAX_QP_OFFSET_LIST_SIZE, "Table size exceeds maximum");
-
-    for (int cuChromaQpOffsetIdx = 0; cuChromaQpOffsetIdx <= (tableSizeMinus1); cuChromaQpOffsetIdx++)
+    if (pcPPS->getJointCbCrQpOffsetPresentFlag())
     {
-      int cbOffset;
-      int crOffset;
-      int jointCbCrOffset;
-      READ_SVLC(cbOffset, "pps_cb_qp_offset_list[i]");
-      CHECK(cbOffset < -12 || cbOffset > 12, "Invalid chroma QP offset");
-      READ_SVLC(crOffset, "pps_cr_qp_offset_list[i]");
-      CHECK(crOffset < -12 || crOffset > 12, "Invalid chroma QP offset");
-      if (pcPPS->getJointCbCrQpOffsetPresentFlag())
-      {
-        READ_SVLC(jointCbCrOffset, "pps_joint_cbcr_qp_offset_list[i]");
-      }
-      else
-      {
-        jointCbCrOffset = 0;
-      }
-      CHECK(jointCbCrOffset < -12 || jointCbCrOffset > 12, "Invalid chroma QP offset");
-      // table uses +1 for index (see comment inside the function)
-      pcPPS->setChromaQpOffsetListEntry(cuChromaQpOffsetIdx + 1, cbOffset, crOffset, jointCbCrOffset);
+      READ_SVLC(iCode, "pps_joint_cbcr_qp_offset_value");
     }
-    CHECK(pcPPS->getChromaQpOffsetListLen() != tableSizeMinus1 + 1, "Invalid chroma QP offset list length");
-  }
+    else
+    {
+      iCode = 0;
+    }
+    pcPPS->setQpOffset(JOINT_CbCr, iCode);
+
+    CHECK(pcPPS->getQpOffset(JOINT_CbCr) < -12, "Invalid CbCr QP offset");
+    CHECK(pcPPS->getQpOffset(JOINT_CbCr) > 12, "Invalid CbCr QP offset");
+
+    CHECK(MAX_NUM_COMPONENT > 3, "Invalid maximal number of components");
+
+    READ_FLAG(uiCode, "pps_slice_chroma_qp_offsets_present_flag");
+    pcPPS->setSliceChromaQpFlag(uiCode ? true : false);
+
+    READ_FLAG(uiCode, "pps_cu_chroma_qp_offset_list_enabled_flag");
+    if (uiCode == 0)
+    {
+      pcPPS->clearChromaQpOffsetList();
+    }
+    else
+    {
+      uint32_t tableSizeMinus1 = 0;
+      READ_UVLC(tableSizeMinus1, "pps_chroma_qp_offset_list_len_minus1");
+      CHECK(tableSizeMinus1 >= MAX_QP_OFFSET_LIST_SIZE, "Table size exceeds maximum");
+
+      for (int cuChromaQpOffsetIdx = 0; cuChromaQpOffsetIdx <= (tableSizeMinus1); cuChromaQpOffsetIdx++)
+      {
+        int cbOffset;
+        int crOffset;
+        int jointCbCrOffset;
+        READ_SVLC(cbOffset, "pps_cb_qp_offset_list[i]");
+        CHECK(cbOffset < -12 || cbOffset > 12, "Invalid chroma QP offset");
+        READ_SVLC(crOffset, "pps_cr_qp_offset_list[i]");
+        CHECK(crOffset < -12 || crOffset > 12, "Invalid chroma QP offset");
+        if (pcPPS->getJointCbCrQpOffsetPresentFlag())
+        {
+          READ_SVLC(jointCbCrOffset, "pps_joint_cbcr_qp_offset_list[i]");
+        }
+        else
+        {
+          jointCbCrOffset = 0;
+        }
+        CHECK(jointCbCrOffset < -12 || jointCbCrOffset > 12, "Invalid chroma QP offset");
+        // table uses +1 for index (see comment inside the function)
+        pcPPS->setChromaQpOffsetListEntry(cuChromaQpOffsetIdx + 1, cbOffset, crOffset, jointCbCrOffset);
+      }
+      CHECK(pcPPS->getChromaQpOffsetListLen() != tableSizeMinus1 + 1, "Invalid chroma QP offset list length");
+    }
   }
   else
   {
@@ -1257,6 +1252,7 @@ void HLSyntaxReader::parseGeneralHrdParameters(GeneralHrdParams *hrd)
     CHECK(symbol > 31,"The value of hrd_cpb_cnt_minus1 shall be in the range of 0 to 31, inclusive");
   }
 }
+
 void HLSyntaxReader::parseOlsHrdParameters(GeneralHrdParams * generalHrd, OlsHrdParams *olsHrd, uint32_t firstSubLayer, uint32_t maxNumSubLayersMinus1)
 {
   uint32_t  symbol;
@@ -1394,9 +1390,7 @@ void HLSyntaxReader::parseSPS(SPS* pcSPS)
 
   if (pcSPS->getPtlDpbHrdParamsPresentFlag())
   {
-
     parseProfileTierLevel(pcSPS->getProfileTierLevel(), true, pcSPS->getMaxTLayers() - 1);
-
   }
 
   READ_FLAG(uiCode, "sps_gdr_enabled_flag");
@@ -1705,7 +1699,8 @@ void HLSyntaxReader::parseSPS(SPS* pcSPS)
   pcSPS->setMaxBTSize(maxBTSize[1], maxBTSize[0], maxBTSize[2]);
   pcSPS->setMaxTTSize(maxTTSize[1], maxTTSize[0], maxTTSize[2]);
 
-  if (pcSPS->getCTUSize() > 32) {
+  if (pcSPS->getCTUSize() > 32)
+  {
     READ_FLAG(uiCode, "sps_max_luma_transform_size_64_flag");        pcSPS->setLog2MaxTbSize((uiCode ? 1 : 0) + 5);
   }
   else
@@ -2004,7 +1999,6 @@ void HLSyntaxReader::parseSPS(SPS* pcSPS)
     pcSPS->setMaxNumIBCMergeCand(0);
   }
 
-#if LUMA_ADAPTIVE_DEBLOCKING_FILTER_QP_OFFSET
   READ_FLAG( uiCode, "sps_ladf_enabled_flag" );                     pcSPS->setLadfEnabled( uiCode != 0 );
   if ( pcSPS->getLadfEnabled() )
   {
@@ -2018,7 +2012,6 @@ void HLSyntaxReader::parseSPS(SPS* pcSPS)
       pcSPS->setLadfIntervalLowerBound(uiCode + pcSPS->getLadfIntervalLowerBound(k - 1) + 1, k);
     }
   }
-#endif
   READ_FLAG(uiCode, "sps_explicit_scaling_list_enabled_flag");                 pcSPS->setScalingListFlag(uiCode);
   if (pcSPS->getProfileTierLevel()->getConstraintInfo()->getNoExplicitScaleListConstraintFlag())
   {
@@ -2160,8 +2153,10 @@ void HLSyntaxReader::parseSPS(SPS* pcSPS)
     }
 
     if (pcSPS->getBitDepth(CHANNEL_TYPE_LUMA) <= 10)
+    {
       CHECK(sps_extension_flags[SPS_EXT__REXT] == 1,
             "The value of sps_range_extension_flag shall be 0 when BitDepth is less than or equal to 10.");
+    }
 
     bool bSkipTrailingExtensionBits=false;
     for(int i=0; i<NUM_SPS_EXTENSION_FLAGS; i++) // loop used so that the order is determined by the enum.
@@ -2175,7 +2170,7 @@ void HLSyntaxReader::parseSPS(SPS* pcSPS)
           {
             SPSRExt &spsRangeExtension = pcSPS->getSpsRangeExtension();
             READ_FLAG( uiCode, "extended_precision_processing_flag");       spsRangeExtension.setExtendedPrecisionProcessingFlag (uiCode != 0);
-            if (pcSPS->getTransformSkipEnabledFlag()) 
+            if (pcSPS->getTransformSkipEnabledFlag())
             {
               READ_FLAG( uiCode, "sps_ts_residual_coding_rice_present_in_sh_flag"); spsRangeExtension.setTSRCRicePresentFlag(uiCode != 0);
             }
@@ -2705,37 +2700,38 @@ void HLSyntaxReader::parsePictureHeader( PicHeader* picHeader, ParameterSetManag
     if (pps->getAlfInfoInPhFlag())
     {
       READ_FLAG(uiCode, "ph_alf_enabled_flag");
-      picHeader->setAlfEnabledFlag(COMPONENT_Y, uiCode);
+      const bool alfEnabledFlag = uiCode != 0;
+      picHeader->setAlfEnabledFlag(COMPONENT_Y, alfEnabledFlag);
 
-      int alfCbEnabledFlag = 0;
-      int alfCrEnabledFlag = 0;
-      if (uiCode)
+      bool alfCbEnabledFlag = false;
+      bool alfCrEnabledFlag = false;
+
+      AlfApsList apsIds;
+      if (alfEnabledFlag)
       {
         READ_CODE(3, uiCode, "ph_num_alf_aps_ids_luma");
-        int numAps = uiCode;
-        picHeader->setNumAlfApsIdsLuma(numAps);
+        const int numAps = uiCode;
 
-        std::vector<int> apsId(numAps, -1);
         for (int i = 0; i < numAps; i++)
         {
           READ_CODE(3, uiCode, "ph_alf_aps_id_luma");
-          apsId[i] = uiCode;
-          APS* apsToCheckLuma = parameterSetManager->getAPS(apsId[i], ALF_APS);
+          const int apsId = uiCode;
+
+          apsIds.push_back(apsId);
+
+          APS *apsToCheckLuma = parameterSetManager->getAPS(apsId, ALF_APS);
           CHECK(apsToCheckLuma == nullptr, "referenced APS not found");
           CHECK(apsToCheckLuma->getAlfAPSParam().newFilterFlag[CHANNEL_TYPE_LUMA] != 1, "bitstream conformance error, alf_luma_filter_signal_flag shall be equal to 1");
         }
-        picHeader->setAlfApsIdsLuma(apsId);
 
         if (sps->getChromaFormatIdc() != CHROMA_400)
         {
-          READ_CODE(1, uiCode, "ph_alf_cb_enabled_flag");   alfCbEnabledFlag = uiCode;
-          READ_CODE(1, uiCode, "ph_alf_cr_enabled_flag");   alfCrEnabledFlag = uiCode;
+          READ_CODE(1, uiCode, "ph_alf_cb_enabled_flag");
+          alfCbEnabledFlag = uiCode != 0;
+          READ_CODE(1, uiCode, "ph_alf_cr_enabled_flag");
+          alfCrEnabledFlag = uiCode != 0;
         }
-        else
-        {
-          alfCbEnabledFlag = 0;
-          alfCrEnabledFlag = 0;
-        }
+
         if (alfCbEnabledFlag || alfCrEnabledFlag)
         {
           READ_CODE(3, uiCode, "ph_alf_aps_id_chroma");
@@ -2773,10 +2769,9 @@ void HLSyntaxReader::parsePictureHeader( PicHeader* picHeader, ParameterSetManag
           }
         }
       }
-      else
-      {
-        picHeader->setNumAlfApsIdsLuma(0);
-      }
+
+      picHeader->setNumAlfApsIdsLuma((int) apsIds.size());
+      picHeader->setAlfApsIdsLuma(apsIds);
       picHeader->setAlfEnabledFlag(COMPONENT_Cb, alfCbEnabledFlag);
       picHeader->setAlfEnabledFlag(COMPONENT_Cr, alfCrEnabledFlag);
     }
@@ -3214,7 +3209,7 @@ void HLSyntaxReader::parsePictureHeader( PicHeader* picHeader, ParameterSetManag
       }
       else
       {
-        picHeader->setPicColFromL0Flag(1);
+        picHeader->setPicColFromL0Flag(true);
       }
       if ((picHeader->getPicColFromL0Flag() == 1 && picHeader->getRPL(0)->getNumRefEntries() > 1) ||
         (picHeader->getPicColFromL0Flag() == 0 && picHeader->getRPL(1)->getNumRefEntries() > 1))
@@ -3229,7 +3224,7 @@ void HLSyntaxReader::parsePictureHeader( PicHeader* picHeader, ParameterSetManag
     }
     else
     {
-      picHeader->setPicColFromL0Flag(0);
+      picHeader->setPicColFromL0Flag(false);
     }
 
 
@@ -3273,13 +3268,13 @@ void HLSyntaxReader::parsePictureHeader( PicHeader* picHeader, ParameterSetManag
     }
     else
     {
-      if (sps->getBdofControlPresentInPhFlag() == 0)
+      if (!sps->getBdofControlPresentInPhFlag())
       {
-        picHeader->setBdofDisabledFlag(1 - (int)(sps->getBDOFEnabledFlag()));
+        picHeader->setBdofDisabledFlag(!sps->getBDOFEnabledFlag());
       }
       else
       {
-        picHeader->setBdofDisabledFlag(1);
+        picHeader->setBdofDisabledFlag(true);
       }
     }
 
@@ -3290,13 +3285,13 @@ void HLSyntaxReader::parsePictureHeader( PicHeader* picHeader, ParameterSetManag
     }
     else
     {
-      if (sps->getDmvrControlPresentInPhFlag() == 0)
+      if (!sps->getDmvrControlPresentInPhFlag())
       {
-        picHeader->setDmvrDisabledFlag(1 - (int)(sps->getUseDMVR()));
+        picHeader->setDmvrDisabledFlag(!sps->getUseDMVR());
       }
       else
       {
-        picHeader->setDmvrDisabledFlag(1);
+        picHeader->setDmvrDisabledFlag(true);
       }
     }
 
@@ -3488,9 +3483,10 @@ void  HLSyntaxReader::checkAlfNaluTidAndPicTid(Slice* pcSlice, PicHeader* picHea
 {
   SPS* sps = parameterSetManager->getSPS(picHeader->getSPSId());
   PPS* pps = parameterSetManager->getPPS(picHeader->getPPSId());
+  VPS* vps = parameterSetManager->getVPS(sps->getVPSId());
   int curPicTid = pcSlice->getTLayer();
   APS* aps;
-  const std::vector<int>&   apsId = picHeader->getAlfApsIdsLuma();
+  const AlfApsList &apsId = picHeader->getAlfApsIdsLuma();
 
   if (sps->getALFEnabledFlag() && pps->getAlfInfoInPhFlag() && picHeader->getAlfEnabledFlag(COMPONENT_Y))
   {
@@ -3502,18 +3498,18 @@ void  HLSyntaxReader::checkAlfNaluTidAndPicTid(Slice* pcSlice, PicHeader* picHea
       if( pcSlice->getNalUnitLayerId() != aps->getLayerId() )
       {
         CHECK( aps->getLayerId() > pcSlice->getNalUnitLayerId(), "Layer Id of APS cannot be greater than layer Id of VCL NAL unit the refer to it" );
-        CHECK( pcSlice->getSPS()->getVPSId() == 0, "VPSId of the referred SPS cannot be 0 when layer Id of APS and layer Id of current slice are different" );
-        for (int i = 0; i < pcSlice->getVPS()->getNumOutputLayerSets(); i++ )
+        CHECK( sps->getVPSId() == 0, "VPSId of the referred SPS cannot be 0 when layer Id of APS and layer Id of current slice are different" );
+        for (int i = 0; i < vps->getNumOutputLayerSets(); i++ )
         {
           bool isCurrLayerInOls = false;
           bool isRefLayerInOls = false;
-          for( int j = pcSlice->getVPS()->getNumLayersInOls(i) - 1; j >= 0; j-- )
+          for( int j = vps->getNumLayersInOls(i) - 1; j >= 0; j-- )
           {
-            if( pcSlice->getVPS()->getLayerIdInOls(i, j) == pcSlice->getNalUnitLayerId() )
+            if( vps->getLayerIdInOls(i, j) == pcSlice->getNalUnitLayerId() )
             {
               isCurrLayerInOls = true;
             }
-            if( pcSlice->getVPS()->getLayerIdInOls(i, j) == aps->getLayerId() )
+            if( vps->getLayerIdInOls(i, j) == aps->getLayerId() )
             {
               isRefLayerInOls = true;
             }
@@ -3531,18 +3527,18 @@ void  HLSyntaxReader::checkAlfNaluTidAndPicTid(Slice* pcSlice, PicHeader* picHea
       if( pcSlice->getNalUnitLayerId() != aps->getLayerId() )
       {
         CHECK( aps->getLayerId() > pcSlice->getNalUnitLayerId(), "Layer Id of APS cannot be greater than layer Id of VCL NAL unit the refer to it" );
-        CHECK( pcSlice->getSPS()->getVPSId() == 0, "VPSId of the referred SPS cannot be 0 when layer Id of APS and layer Id of current slice are different" );
-        for (int i = 0; i < pcSlice->getVPS()->getNumOutputLayerSets(); i++ )
+        CHECK( sps->getVPSId() == 0, "VPSId of the referred SPS cannot be 0 when layer Id of APS and layer Id of current slice are different" );
+        for (int i = 0; i < vps->getNumOutputLayerSets(); i++ )
         {
           bool isCurrLayerInOls = false;
           bool isRefLayerInOls = false;
-          for( int j = pcSlice->getVPS()->getNumLayersInOls(i) - 1; j >= 0; j-- )
+          for( int j = vps->getNumLayersInOls(i) - 1; j >= 0; j-- )
           {
-            if( pcSlice->getVPS()->getLayerIdInOls(i, j) == pcSlice->getNalUnitLayerId() )
+            if( vps->getLayerIdInOls(i, j) == pcSlice->getNalUnitLayerId() )
             {
               isCurrLayerInOls = true;
             }
-            if( pcSlice->getVPS()->getLayerIdInOls(i, j) == aps->getLayerId() )
+            if( vps->getLayerIdInOls(i, j) == aps->getLayerId() )
             {
               isRefLayerInOls = true;
             }
@@ -3752,37 +3748,38 @@ void HLSyntaxReader::parseSliceHeader (Slice* pcSlice, PicHeader* picHeader, Par
   if (sps->getALFEnabledFlag() && !pps->getAlfInfoInPhFlag())
   {
     READ_FLAG(uiCode, "sh_alf_enabled_flag");
-    pcSlice->setAlfEnabledFlag(COMPONENT_Y, uiCode);
-    int alfCbEnabledFlag = 0;
-    int alfCrEnabledFlag = 0;
+    const bool alfEnabledFlag = uiCode != 0;
+    pcSlice->setAlfEnabledFlag(COMPONENT_Y, alfEnabledFlag);
 
-    if (uiCode)
+    bool alfCbEnabledFlag = false;
+    bool alfCrEnabledFlag = false;
+
+    AlfApsList apsIds;
+    if (alfEnabledFlag)
     {
       READ_CODE(3, uiCode, "sh_num_alf_aps_ids_luma");
-      int numAps = uiCode;
-      pcSlice->setNumAlfApsIdsLuma(numAps);
-      std::vector<int> apsId(numAps, -1);
+      const int numAps = uiCode;
+
       for (int i = 0; i < numAps; i++)
       {
         READ_CODE(3, uiCode, "sh_alf_aps_id_luma[i]");
-        apsId[i] = uiCode;
-        APS* apsToCheckLuma = parameterSetManager->getAPS(apsId[i], ALF_APS);
+        const int apsId = uiCode;
+
+        apsIds.push_back(apsId);
+
+        APS *apsToCheckLuma = parameterSetManager->getAPS(apsId, ALF_APS);
         CHECK(apsToCheckLuma == nullptr, "referenced APS not found");
         CHECK(apsToCheckLuma->getAlfAPSParam().newFilterFlag[CHANNEL_TYPE_LUMA] != 1, "bitstream conformance error, alf_luma_filter_signal_flag shall be equal to 1");
       }
 
-
-      pcSlice->setAlfApsIdsLuma(apsId);
       if (hasChroma)
       {
-        READ_CODE(1, uiCode, "sh_alf_cb_enabled_flag");   alfCbEnabledFlag = uiCode;
-        READ_CODE(1, uiCode, "sh_alf_cr_enabled_flag");   alfCrEnabledFlag = uiCode;
+        READ_CODE(1, uiCode, "sh_alf_cb_enabled_flag");
+        alfCbEnabledFlag = uiCode != 0;
+        READ_CODE(1, uiCode, "sh_alf_cr_enabled_flag");
+        alfCrEnabledFlag = uiCode != 0;
       }
-      else
-      {
-        alfCbEnabledFlag = 0;
-        alfCrEnabledFlag = 0;
-      }
+
       if (alfCbEnabledFlag || alfCrEnabledFlag)
       {
         READ_CODE(3, uiCode, "sh_alf_aps_id_chroma");
@@ -3792,10 +3789,9 @@ void HLSyntaxReader::parseSliceHeader (Slice* pcSlice, PicHeader* picHeader, Par
         CHECK(apsToCheckChroma->getAlfAPSParam().newFilterFlag[CHANNEL_TYPE_CHROMA] != 1, "bitstream conformance error, alf_chroma_filter_signal_flag shall be equal to 1");
       }
     }
-    else
-    {
-      pcSlice->setNumAlfApsIdsLuma(0);
-    }
+
+    pcSlice->setNumAlfApsIdsLuma((int) apsIds.size());
+    pcSlice->setAlfApsIdsLuma(apsIds);
     pcSlice->setAlfEnabledFlag(COMPONENT_Cb, alfCbEnabledFlag);
     pcSlice->setAlfEnabledFlag(COMPONENT_Cr, alfCrEnabledFlag);
 
@@ -4274,12 +4270,12 @@ void HLSyntaxReader::parseSliceHeader (Slice* pcSlice, PicHeader* picHeader, Par
   if (sps->getSAOEnabledFlag() && !pps->getSaoInfoInPhFlag())
   {
     READ_FLAG(uiCode, "sh_sao_luma_used_flag");
-    pcSlice->setSaoEnabledFlag(CHANNEL_TYPE_LUMA, (bool) uiCode);
+    pcSlice->setSaoEnabledFlag(CHANNEL_TYPE_LUMA, uiCode != 0);
 
     if (hasChroma)
     {
       READ_FLAG(uiCode, "sh_sao_chroma_used_flag");
-      pcSlice->setSaoEnabledFlag(CHANNEL_TYPE_CHROMA, (bool) uiCode);
+      pcSlice->setSaoEnabledFlag(CHANNEL_TYPE_CHROMA, uiCode != 0);
     }
   }
 
@@ -4292,14 +4288,14 @@ void HLSyntaxReader::parseSliceHeader (Slice* pcSlice, PicHeader* picHeader, Par
     }
     else
     {
-      pcSlice->setDeblockingFilterOverrideFlag(0);
+      pcSlice->setDeblockingFilterOverrideFlag(false);
     }
     if (pcSlice->getDeblockingFilterOverrideFlag())
     {
       if (!pps->getPPSDeblockingFilterDisabledFlag())
       {
         READ_FLAG(uiCode, "sh_deblocking_filter_disabled_flag");
-        pcSlice->setDeblockingFilterDisable(uiCode ? 1 : 0);
+        pcSlice->setDeblockingFilterDisable(uiCode != 0);
       }
       else
       {
@@ -4405,7 +4401,7 @@ void HLSyntaxReader::parseSliceHeader (Slice* pcSlice, PicHeader* picHeader, Par
   if ((!pcSlice->getTSResidualCodingDisabledFlag()) && sps->getSpsRangeExtension().getTSRCRicePresentFlag())
   {
     READ_CODE(3, uiCode, "sh_ts_residual_coding_rice_idx_minus1");
-    pcSlice->set_tsrc_index(uiCode);
+    pcSlice->setTsrcIndex(uiCode);
   }
   if (sps->getSpsRangeExtension().getReverseLastSigCoeffEnabledFlag())
   {
@@ -5204,7 +5200,7 @@ void HLSyntaxReader::decodeScalingList(ScalingList *scalingList, uint32_t scalin
   int data;
   int scalingListDcCoefMinus8 = 0;
   int nextCoef = (isPredictor) ? 0 : SCALING_LIST_START_VALUE;
-  ScanElement *scan = g_scanOrder[SCAN_UNGROUPED][SCAN_DIAG][gp_sizeIdxInfo->idxFrom(matrixSize)][gp_sizeIdxInfo->idxFrom(matrixSize)];
+  ScanElement *scan = g_scanOrder[SCAN_UNGROUPED][CoeffScanType::DIAG][gp_sizeIdxInfo->idxFrom(matrixSize)][gp_sizeIdxInfo->idxFrom(matrixSize)];
   int *dst = scalingList->getScalingListAddress(scalingListId);
 
   int PredListId = scalingList->getRefMatrixId(scalingListId);

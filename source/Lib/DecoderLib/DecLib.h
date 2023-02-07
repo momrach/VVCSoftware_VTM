@@ -75,7 +75,9 @@ private:
   int                     m_prevGDRInSameLayerPOC[MAX_VPS_LAYERS]; ///< POC number of the latest GDR picture
   int                     m_prevGDRInSameLayerRecoveryPOC[MAX_VPS_LAYERS]; ///< Recovery POC number of the latest GDR picture
   NalUnitType             m_associatedIRAPType[MAX_VPS_LAYERS]; ///< NAL unit type of the previous IRAP picture
-  int                     m_pocCRA[MAX_VPS_LAYERS];            ///< POC number of the previous CRA picture
+  int                     m_pocCRA[MAX_VPS_LAYERS];             ///< POC number of the previous CRA picture
+  CheckCRAFlags           m_checkCRAFlags[MAX_VPS_LAYERS];
+  int                     m_latestDRAPPOC;
   int                     m_associatedIRAPDecodingOrderNumber[MAX_VPS_LAYERS]; ///< Decoding order number of the previous IRAP picture
   int                     m_decodingOrderCounter;
   int                     m_puCounter;
@@ -204,8 +206,8 @@ private:
   std::vector<std::tuple<NalUnitType, int, SEI::PayloadType>> m_accessUnitSeiPayLoadTypes;
 
   std::vector<NalUnitType> m_pictureUnitNals;
-  std::list<InputNALUnit*> m_pictureSeiNalus; 
-  std::list<InputNALUnit*> m_suffixApsNalus; 
+  std::list<InputNALUnit *> m_pictureSeiNalus;
+  std::list<InputNALUnit *> m_suffixApsNalus;
   std::list<InputNALUnit*> m_accessUnitSeiNalus;
 
   OPI*                    m_opi;
@@ -321,11 +323,21 @@ public:
   const OPI* getOPI()                     { return m_opi; }
 
   bool      getMixedNaluTypesInPicFlag();
+#if GREEN_METADATA_SEI_ENABLED
+  FeatureCounterStruct m_featureCounter;
+  bool m_GMFAFramewise;
+  std::string   m_GMFAFile;
+  void setFeatureCounter (FeatureCounterStruct b ) {m_featureCounter = b;}
+  FeatureCounterStruct getFeatureCounter (){return m_featureCounter;}
+  void setGMFAFile(std::string b){m_GMFAFile = b;}
+  void setFeatureAnalysisFramewise(bool b){m_GMFAFramewise = b;}
+#endif
 
 #if JVET_Z0120_SII_SEI_PROCESSING
   bool  getShutterFilterFlag()        const { return m_ShutterFilterEnable; }
   void  setShutterFilterFlag(bool value) { m_ShutterFilterEnable = value; }
 #endif
+
 
 protected:
   void  xUpdateRasInit(Slice* slice);
@@ -347,9 +359,9 @@ protected:
   void      xUpdatePreviousTid0POC(Slice *pSlice)
   {
     if( (pSlice->getTLayer() == 0) && (pSlice->getNalUnitType() != NAL_UNIT_CODED_SLICE_RASL) && (pSlice->getNalUnitType() != NAL_UNIT_CODED_SLICE_RADL) && !pSlice->getPicHeader()->getNonReferencePictureFlag() )
-    { 
-      m_prevTid0POC = pSlice->getPOC(); 
-    }  
+    {
+      m_prevTid0POC = pSlice->getPOC();
+    }
   }
   void      xParsePrefixSEImessages();
   void      xParsePrefixSEIsForUnknownVCLNal();
