@@ -207,6 +207,25 @@ public:
         maximumBitDepth = bitDepths.recon[channelTypeIndex];
       }
     }
+
+    const uint32_t numberValidComponents = getNumberValidComponents(chFmt);
+
+    for (uint32_t comp = 0; comp < numberValidComponents; comp++)
+    {
+      const ComponentID compID    = ComponentID(comp);
+      const uint32_t    csx       = getComponentScaleX(compID, chFmt);
+      const uint32_t    csy       = getComponentScaleY(compID, chFmt);
+      const int         scaleChan = (4 >> (csx + csy));
+      const uint32_t    bitDepthShift =
+        2 * (maximumBitDepth - bitDepths.recon[toChannelType(compID)]);   //*2 because this is a squared number
+
+      const double channelMSSSIM = (m_msssim[compID] * double(1 << bitDepthShift)) / double(getNumPic());
+
+      scale += scaleChan;
+      MSSSIMyuv += scaleChan * channelMSSSIM;
+    }
+
+    MSSSIMyuv /= double(scale);   // i.e. divide by 6 for 4:2:0, 8 for 4:2:2 etc.
   }
 
   void printOut(std::string &header, std::string &metrics, const std::string &delim, ChromaFormat chFmt,
