@@ -190,8 +190,23 @@ public:
       MSEyuv += scaleChan * channelMSE;
     }
 
-    MSEyuv /= double(scale);  // i.e. divide by 6 for 4:2:0, 8 for 4:2:2 etc.
+    MSEyuv /= double(scale);   // i.e. divide by 6 for 4:2:0, 8 for 4:2:2 etc.
     PSNRyuv = (MSEyuv == 0) ? 999.99 : 10.0 * log10((maxval * maxval) / MSEyuv);
+  }
+
+  void calculateCombinedMSSSIM(const ChromaFormat chFmt, double &MSSSIMyuv, const BitDepths &bitDepths)
+  {
+    MSSSIMyuv = 0;
+    int scale = 0;
+
+    int maximumBitDepth = bitDepths.recon[CHANNEL_TYPE_LUMA];
+    for (uint32_t channelTypeIndex = 1; channelTypeIndex < MAX_NUM_CHANNEL_TYPE; channelTypeIndex++)
+    {
+      if (bitDepths.recon[channelTypeIndex] > maximumBitDepth)
+      {
+        maximumBitDepth = bitDepths.recon[channelTypeIndex];
+      }
+    }
   }
 
   void printOut(std::string &header, std::string &metrics, const std::string &delim, ChromaFormat chFmt,
@@ -307,9 +322,13 @@ public:
 #endif
     if (printMSSSIM)
     {
+      double msssimYUV = MAX_DOUBLE;
       addFieldD("Y-MS-SSIM  ", "%-9.7lf  ", getMsssim(COMPONENT_Y) / (double) getNumPic());
       addFieldD("U-MS-SSIM  ", "%-9.7lf  ", getMsssim(COMPONENT_Cb) / (double) getNumPic(), withchroma);
       addFieldD("V-MS-SSIM  ", "%-9.7lf  ", getMsssim(COMPONENT_Cr) / (double) getNumPic(), withchroma);
+      if (withchroma)
+      calculateCombinedMSSSIM(chFmt, msssimYUV, bitDepths);
+      addFieldD("YUV-MS-SSIM", "%-9.7lf  ", msssimYUV, withchroma);
     }
     if (printSequenceMSE)
     {

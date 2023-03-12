@@ -1465,6 +1465,11 @@ static int applyQPAdaptationMaskingSubCtu (CodingStructure &cs, const UnitArea c
             clipArea(CompArea(COMPONENT_Y, pcPic->chromaFormat, Area(x, y, mts_javi, mts_javi)), pcPic->Y());
           const CPelBuf picOrig = pcPic->getOrigBuf(fltArea);
 
+          if (x >= pcPic->lwidth() || y >= pcPic->lheight())
+          {
+            continue;
+          }
+
           const Pel *pSrc       = picOrig.buf;
           const int  iSrcStride = picOrig.stride;
 
