@@ -749,35 +749,13 @@ void Quant::processScalingListEnc( int *coeff, int *quantcoeff, int quantScales,
 {
   if (height != width)
   {
-    for (uint32_t j = 0; j<height; j++)
+    int largeOne = (width > height) ? width : height;
+    if (largeOne>8)
     {
-      for (uint32_t i = 0; i<width; i++)
-      {
-        if (j >= JVET_C0024_ZERO_OUT_TH || i >= JVET_C0024_ZERO_OUT_TH)
-        {
-          quantcoeff[j*width + i] = 0;
-          continue;
-        }
-        int ratioWH = (height>width) ? height / width : width / height;
-        int ratioH = (height / sizuNum) ? (height / sizuNum) : (sizuNum / height); // 32/8 = 4
-        int ratioW = (width / sizuNum) ? (width / sizuNum) : (sizuNum / width); //16/8 = 2 //sizeNum = 8/4
-        if (height > width)
-        {
-          quantcoeff[j*width + i] = quantScales / coeff[sizuNum * (j / ratioH) + ((i * ratioWH) / ratioH)];
-        }
-        else //ratioH < ratioW
-        {
-          quantcoeff[j*width + i] = quantScales / coeff[sizuNum * ((j * ratioWH) / ratioW) + (i / ratioW)];
-        }
-        int largeOne = (width > height) ? width : height;
-        if (largeOne>8)
-        {
-          quantcoeff[0] = quantScales / dc;
-        }
-      }
+      ratio = largeOne >> 3;
     }
-    return;
   }
+
   for(uint32_t j=0;j<height;j++)
   {
     for(uint32_t i=0;i<width;i++)
@@ -796,49 +774,11 @@ void Quant::processScalingListDec( const int *coeff, int *dequantcoeff, int invQ
 {
   if (height != width)
   {
-    int ratioWH = (height > width  ) ? (height / width  ) : (width   / height);
-    int ratioH  = (height / sizeNum) ? (height / sizeNum) : (sizeNum / height);
-    int ratioW  = (width  / sizeNum) ? (width  / sizeNum) : (sizeNum / width );
-    if (height > width)
-    {
-      for (uint32_t j = 0; j < height; j++)
-      {
-        int coeffLineSep        = (j / ratioH) * sizeNum;
-        int dequantCoeffLineSep = j * width;
-        for (uint32_t i = 0; i < width; i++)
-        {
-          if (i >= JVET_C0024_ZERO_OUT_TH || j >= JVET_C0024_ZERO_OUT_TH)
-          {
-            dequantcoeff[dequantCoeffLineSep + i] = 0;
-            continue;
-          }
-          dequantcoeff[dequantCoeffLineSep + i] = invQuantScales * coeff[coeffLineSep + ((i * ratioWH) / ratioH)];
-        }
-      }
-    }
-    else  //ratioH < ratioW
-    {
-      for (uint32_t j = 0; j < height; j++)
-      {
-        int coeffLineSep        = ((j * ratioWH) / ratioW) * sizeNum;
-        int dequantCoeffLineSep = j * width;
-        for (uint32_t i = 0; i < width; i++)
-        {
-          if (i >= JVET_C0024_ZERO_OUT_TH || j >= JVET_C0024_ZERO_OUT_TH)
-          {
-            dequantcoeff[dequantCoeffLineSep + i] = 0;
-            continue;
-          }
-          dequantcoeff[dequantCoeffLineSep + i] = invQuantScales * coeff[coeffLineSep + (i / ratioW)];
-        }
-      }
-    }
     int largeOne = (width > height) ? width : height;
-    if (largeOne > 8)
+    if (largeOne>8)
     {
-      dequantcoeff[0] = invQuantScales * dc;
+      ratio = largeOne >> 3;
     }
-    return;
   }
   for (uint32_t j = 0; j<height; j++)
   {
