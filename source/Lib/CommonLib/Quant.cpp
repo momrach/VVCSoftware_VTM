@@ -747,8 +747,10 @@ void Quant::xSetFlatScalingList(uint32_t list, uint32_t sizeX, uint32_t sizeY, i
  */
 void Quant::processScalingListEnc( int *coeff, int *quantcoeff, int quantScales, uint32_t height, uint32_t width, uint32_t ratio, int sizuNum, uint32_t dc)
 {
+  int rectangle = 0;
   if (height != width)
   {
+    rectangle    = 1;
     int largeOne = (width > height) ? width : height;
     if (largeOne>8)
     {
@@ -760,6 +762,11 @@ void Quant::processScalingListEnc( int *coeff, int *quantcoeff, int quantScales,
   {
     for(uint32_t i=0;i<width;i++)
     {
+      if (rectangle && (j >= JVET_C0024_ZERO_OUT_TH || i >= JVET_C0024_ZERO_OUT_TH))
+      {
+        quantcoeff[j*width + i] = 0;
+        continue;
+      }
       quantcoeff[j*width + i] = quantScales / coeff[sizuNum * (j / ratio) + i / ratio];
     }
   }
@@ -772,8 +779,10 @@ void Quant::processScalingListEnc( int *coeff, int *quantcoeff, int quantScales,
 
 void Quant::processScalingListDec( const int *coeff, int *dequantcoeff, int invQuantScales, uint32_t height, uint32_t width, uint32_t ratio, int sizeNum, uint32_t dc)
 {
+  int rectangle = 0;
   if (height != width)
   {
+    rectangle    = 1;
     int largeOne = (width > height) ? width : height;
     if (largeOne>8)
     {
@@ -786,6 +795,11 @@ void Quant::processScalingListDec( const int *coeff, int *dequantcoeff, int invQ
     int dequantCoeffLineSep = j * width;
     for (uint32_t i = 0; i<width; i++)
     {
+      if (rectangle && (j >= JVET_C0024_ZERO_OUT_TH || i >= JVET_C0024_ZERO_OUT_TH))
+      {
+        dequantcoeff[dequantCoeffLineSep + i] = 0;
+        continue;
+      }
       dequantcoeff[dequantCoeffLineSep + i] = invQuantScales * coeff[coeffLineSep + i / ratio];
     }
   }
