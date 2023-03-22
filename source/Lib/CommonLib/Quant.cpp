@@ -782,13 +782,8 @@ void Quant::processScalingListEnc( int *coeff, int *quantcoeff, int quantScales,
   {
     for(uint32_t i=0;i<width;i++)
     {
-      quantcoeff[j*width + i] = quantScales / coeff[sizuNum * (j / ratio) + i / ratio];
+      quantcoeff[j*width + i] = quantScales / 16;
     }
-  }
-
-  if(ratio > 1)
-  {
-    quantcoeff[0] = quantScales / dc;
   }
 }
 
@@ -842,17 +837,11 @@ void Quant::processScalingListDec( const int *coeff, int *dequantcoeff, int invQ
   }
   for (uint32_t j = 0; j<height; j++)
   {
-    int coeffLineSep        = (j / ratio) * sizeNum;
     int dequantCoeffLineSep = j * width;
     for (uint32_t i = 0; i<width; i++)
     {
-      dequantcoeff[dequantCoeffLineSep + i] = invQuantScales * coeff[coeffLineSep + i / ratio];
+      dequantcoeff[dequantCoeffLineSep + i] = invQuantScales * 16;
     }
-  }
-
-  if (ratio > 1)
-  {
-    dequantcoeff[0] = invQuantScales * dc;
   }
 }
 
