@@ -228,6 +228,8 @@ typedef std::pair<int, int>  TrCost;
 #define QP_SWITCHING_FOR_PARALLEL                         1 ///< Replace floating point QP with a source-file frame number. After switching POC, increase base QP instead of frame level QP.
 
 #define LUMA_ADAPTIVE_DEBLOCKING_FILTER_QP_OFFSET         1 /// JVET-L0414 (CE11.2.2) with explicit signalling of num interval, threshold and qpOffset
+
+#define SCALING_LIST_FULL                                 1 ///< use of complete SCALING_LIST, without upsampling or downsampling
 // ====================================================================================================================
 // Derived macros
 // ====================================================================================================================

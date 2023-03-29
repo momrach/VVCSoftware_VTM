@@ -3849,7 +3849,16 @@ ScalingList::ScalingList()
   m_chromaScalingListPresentFlag = true;
   for (uint32_t scalingListId = 0; scalingListId < 28; scalingListId++)
   {
+#if SCALING_LIST_FULL
+    int matrixSize =   (scalingListId < SCALING_LIST_1D_START_4x4)   ? 2
+                     : (scalingListId < SCALING_LIST_1D_START_8x8)   ? 4
+                     : (scalingListId < SCALING_LIST_1D_START_16x16) ? 8
+                     : (scalingListId < SCALING_LIST_1D_START_32x32) ? 16
+                     : (scalingListId < SCALING_LIST_1D_START_64x64) ? 32
+                     : 64;
+#else
     int matrixSize = (scalingListId < SCALING_LIST_1D_START_4x4) ? 2 : (scalingListId < SCALING_LIST_1D_START_8x8) ? 4 : 8;
+#endif
     m_scalingListCoef[scalingListId].resize(matrixSize*matrixSize);
   }
 }
@@ -3871,7 +3880,16 @@ bool ScalingList::isNotDefaultScalingList()
   bool isAllDefault = true;
   for (uint32_t scalingListId = 0; scalingListId < 28; scalingListId++)
   {
+#if SCALING_LIST_FULL
+    int matrixSize =   (scalingListId < SCALING_LIST_1D_START_4x4)   ? 2
+                     : (scalingListId < SCALING_LIST_1D_START_8x8)   ? 4
+                     : (scalingListId < SCALING_LIST_1D_START_16x16) ? 8
+                     : (scalingListId < SCALING_LIST_1D_START_32x32) ? 16
+                     : (scalingListId < SCALING_LIST_1D_START_64x64) ? 32
+                     : 64;
+#else
     int matrixSize = (scalingListId < SCALING_LIST_1D_START_4x4) ? 2 : (scalingListId < SCALING_LIST_1D_START_8x8) ? 4 : 8;
+#endif
     if (scalingListId < SCALING_LIST_1D_START_16x16)
     {
       if (::memcmp(getScalingListAddress(scalingListId), getScalingListDefaultAddress(scalingListId), sizeof(int) * matrixSize * matrixSize))
@@ -3882,7 +3900,11 @@ bool ScalingList::isNotDefaultScalingList()
     }
     else
     {
+#if SCALING_LIST_FULL
+      if ((::memcmp(getScalingListAddress(scalingListId), getScalingListDefaultAddress(scalingListId), sizeof(int) * matrixSize * matrixSize)) || (getScalingListDC(scalingListId) != 16))
+#else
       if ((::memcmp(getScalingListAddress(scalingListId), getScalingListDefaultAddress(scalingListId), sizeof(int) * MAX_MATRIX_COEF_NUM)) || (getScalingListDC(scalingListId) != 16))
+#endif
       {
         isAllDefault = false;
         break;
@@ -4265,7 +4287,15 @@ bool ScalingList::xParseScalingList(const std::string &fileName)
 const int* ScalingList::getScalingListDefaultAddress(uint32_t scalingListId)
 {
   const int *src = 0;
+#if SCALING_LIST_FULL
+  int sizeId =   (scalingListId < SCALING_LIST_1D_START_8x8)   ? SCALING_LIST_4x4
+               : (scalingListId < SCALING_LIST_1D_START_16x16) ? SCALING_LIST_8x8
+               : (scalingListId < SCALING_LIST_1D_START_32x32) ? SCALING_LIST_16x16
+               : (scalingListId < SCALING_LIST_1D_START_64x64) ? SCALING_LIST_32x32
+                                                               : SCALING_LIST_64x64;
+#else
   int sizeId = (scalingListId < SCALING_LIST_1D_START_8x8) ? 2 : 3;
+#endif
   switch (sizeId)
   {
     case SCALING_LIST_1x1:
@@ -4274,11 +4304,27 @@ const int* ScalingList::getScalingListDefaultAddress(uint32_t scalingListId)
       src = g_quantTSDefault4x4;
       break;
     case SCALING_LIST_8x8:
+#if SCALING_LIST_FULL
+    src = g_quantInterDefault8x8;
+      break;
+#endif
     case SCALING_LIST_16x16:
+#if SCALING_LIST_FULL
+      src = g_quantInterDefault16x16;
+      break;
+#endif
     case SCALING_LIST_32x32:
+#if SCALING_LIST_FULL
+      src = g_quantInterDefault32x32;
+      break;
+#endif
     case SCALING_LIST_64x64:
     case SCALING_LIST_128x128:
+#if SCALING_LIST_FULL
+      src = g_quantInterDefault64x64;
+#else
       src = g_quantInterDefault8x8;
+#endif
       break;
     default:
       THROW( "Invalid scaling list" );
@@ -4294,7 +4340,16 @@ const int* ScalingList::getScalingListDefaultAddress(uint32_t scalingListId)
  */
 void ScalingList::processDefaultMatrix(uint32_t scalingListId)
 {
+#if SCALING_LIST_FULL
+  int matrixSize = (scalingListId < SCALING_LIST_1D_START_4x4)   ? 2
+                 : (scalingListId < SCALING_LIST_1D_START_8x8)   ? 4
+                 : (scalingListId < SCALING_LIST_1D_START_16x16) ? 8
+                 : (scalingListId < SCALING_LIST_1D_START_32x32) ? 16
+                 : (scalingListId < SCALING_LIST_1D_START_64x64) ? 32
+                 : 64;
+#else
   int matrixSize = (scalingListId < SCALING_LIST_1D_START_4x4) ? 2 : (scalingListId < SCALING_LIST_1D_START_8x8) ? 4 : 8;
+#endif
   ::memcpy(getScalingListAddress(scalingListId), getScalingListDefaultAddress(scalingListId), sizeof(int)*matrixSize*matrixSize);
   setScalingListDC(scalingListId, SCALING_LIST_DC);
 }

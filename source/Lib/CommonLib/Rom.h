@@ -176,6 +176,14 @@ extern const char *MatrixType_DC[SCALING_LIST_SIZE_NUM][SCALING_LIST_NUM];
 extern const int g_quantTSDefault4x4   [4*4];
 extern const int g_quantIntraDefault8x8[8*8];
 extern const int g_quantInterDefault8x8[8*8];
+#if SCALING_LIST_FULL
+extern const int g_quantIntraDefault16x16[16*16];
+extern const int g_quantInterDefault16x16[16*16];
+extern const int g_quantIntraDefault32x32[32*32];
+extern const int g_quantInterDefault32x32[32*32];
+extern const int g_quantIntraDefault64x64[64*64];
+extern const int g_quantInterDefault64x64[64*64];
+#endif
 
 extern const uint32_t g_scalingListSize [SCALING_LIST_SIZE_NUM];
 extern const uint32_t g_scalingListSizeX[SCALING_LIST_SIZE_NUM];

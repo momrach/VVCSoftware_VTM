@@ -735,6 +735,32 @@ void Quant::xSetFlatScalingList(uint32_t list, uint32_t sizeX, uint32_t sizeY, i
   }
 }
 
+#if SCALING_LIST_FULL
+void Quant::rescale_and_ceil_C(const double *input, int *output, size_t input_size, double min_val, double max_val)
+{
+  double input_min = input[0];
+  double input_max = input[0];
+  for (size_t i = 1; i < input_size; i++)
+  {
+    if (input[i] < input_min)
+    {
+      input_min = input[i];
+    }
+    if (input[i] > input_max)
+    {
+      input_max = input[i];
+    }
+  }
+
+  for (size_t i = 0; i < input_size; i++)
+  {
+    double val        = input[i];
+    double scaled_val = ((val - input_min) / (input_max - input_min)) * (max_val - min_val) + min_val;
+    output[i]         = (int) ceil(scaled_val);
+  }
+}
+
+#endif
 /** set quantized matrix coefficient for encode
  * \param coeff quantaized matrix address
  * \param quantcoeff quantaized matrix address

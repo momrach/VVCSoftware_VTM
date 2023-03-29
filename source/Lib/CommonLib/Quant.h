@@ -127,6 +127,9 @@ public:
     return (m_scalingListEnabledFlag && !isTransformSkip && (!lfnstApplied || !disableScalingMatrixForLFNSTBlks) && !disableSMforACT);
   }
   void setScalingListDec         ( const ScalingList &scalingList);
+#if SCALING_LIST_FULL
+  void rescale_and_ceil_C        ( const double *input, int *output, size_t input_size, double min_val, double max_val);
+#endif
   void processScalingListEnc     ( int *coeff, int *quantcoeff, int qpMod6, uint32_t height, uint32_t width, uint32_t ratio, int sizuNum, uint32_t dc);
   void processScalingListDec     ( const int *coeff, int *dequantcoeff, int qpMod6, uint32_t height, uint32_t width, uint32_t ratio, int sizuNum, uint32_t dc);
 

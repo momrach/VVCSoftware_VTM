@@ -318,8 +318,13 @@ static constexpr int SCALING_LIST_PRED_MODES = 2;
 static const int SCALING_LIST_NUM = MAX_NUM_COMPONENT * SCALING_LIST_PRED_MODES; ///< list number for quantization matrix
 
 static const int SCALING_LIST_START_VALUE =                         8; ///< start value for dpcm mode
+#if SCALING_LIST_FULL
+static const int MAX_MATRIX_COEF_NUM =                           4096; ///< max coefficient number for quantization matrix (64x64)
+static const int MAX_MATRIX_SIZE_NUM =                             64; ///< max size number for quantization matrix
+#else
 static const int MAX_MATRIX_COEF_NUM =                             64; ///< max coefficient number for quantization matrix
 static const int MAX_MATRIX_SIZE_NUM =                              8; ///< max size number for quantization matrix
+#endif
 static const int SCALING_LIST_BITS =                                8; ///< bit depth of scaling list entries
 static const int LOG2_SCALING_LIST_NEUTRAL_VALUE =                  4; ///< log2 of the value that, when used in a scaling list, has no effect on quantisation
 static const int SCALING_LIST_DC =                                 16; ///< default DC value
