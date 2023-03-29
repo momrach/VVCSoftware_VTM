@@ -5128,7 +5128,16 @@ void HLSyntaxReader::parseScalingList(ScalingList *scalingList, bool aps_chromaP
 */
 void HLSyntaxReader::decodeScalingList(ScalingList *scalingList, uint32_t scalingListId, bool isPredictor)
 {
+#if SCALING_LIST_FULL
+  int matrixSize =   (scalingListId < SCALING_LIST_1D_START_4x4) ? 2 
+                   : (scalingListId < SCALING_LIST_1D_START_8x8) ? 4
+                   : (scalingListId < SCALING_LIST_1D_START_16x16) ? 8
+                   : (scalingListId < SCALING_LIST_1D_START_32x32) ? 16
+                   : (scalingListId < SCALING_LIST_1D_START_64x64) ? 32
+                   : 64;
+#else
   int matrixSize = (scalingListId < SCALING_LIST_1D_START_4x4) ? 2 : (scalingListId < SCALING_LIST_1D_START_8x8) ? 4 : 8;
+#endif
   int i, coefNum = matrixSize * matrixSize;
   int data;
   int scalingListDcCoefMinus8 = 0;
@@ -5161,7 +5170,11 @@ void HLSyntaxReader::decodeScalingList(ScalingList *scalingList, uint32_t scalin
 
   for(i = 0; i < coefNum; i++)
   {
+#if SCALING_LIST_FULL
+    if (scalingListId >= SCALING_LIST_1D_START_64x64 && scan[i].x >= JVET_C0024_ZERO_OUT_TH && scan[i].y >= JVET_C0024_ZERO_OUT_TH)
+#else
     if (scalingListId >= SCALING_LIST_1D_START_64x64 && scan[i].x >= 4 && scan[i].y >= 4)
+#endif
     {
       dst[scan[i].idx] = 0;
       continue;

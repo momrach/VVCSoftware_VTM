@@ -3057,7 +3057,16 @@ void HLSWriter::codeScalingList( const ScalingList &scalingList, bool aps_chroma
 */
 void HLSWriter::xCodeScalingList(const ScalingList* scalingList, uint32_t scalingListId, bool isPredictor)
 {
+#if SCALING_LIST_FULL
+  int matrixSize =   (scalingListId < SCALING_LIST_1D_START_4x4) ? 2 
+                   : (scalingListId < SCALING_LIST_1D_START_8x8) ? 4
+                   : (scalingListId < SCALING_LIST_1D_START_16x16) ? 8
+                   : (scalingListId < SCALING_LIST_1D_START_32x32) ? 16
+                   : (scalingListId < SCALING_LIST_1D_START_64x64) ? 32
+                   : 64;
+#else
   int matrixSize = (scalingListId < SCALING_LIST_1D_START_4x4) ? 2 : ((scalingListId < SCALING_LIST_1D_START_8x8) ? 4 : 8);
+#endif
   int coefNum = matrixSize * matrixSize;
   ScanElement *scan = g_scanOrder[SCAN_UNGROUPED][SCAN_DIAG][gp_sizeIdxInfo->idxFrom(matrixSize)][gp_sizeIdxInfo->idxFrom(matrixSize)];
   int nextCoef = (isPredictor) ? 0 : SCALING_LIST_START_VALUE;
@@ -3069,13 +3078,21 @@ void HLSWriter::xCodeScalingList(const ScalingList* scalingList, uint32_t scalin
                               ? ((scalingListId == PredListId) ? scalingList->getScalingListDefaultAddress(scalingListId)
                                                                : scalingList->getScalingListAddress(PredListId))
                               : nullptr;
+#if SCALING_LIST_FULL
+  int deltasrc[4097] = { 0 };
+#else
   int deltasrc[65] = { 0 };
+#endif
 
   if (isPredictor)
   {
     if (scalingListId >= SCALING_LIST_1D_START_16x16)
     {
+#if SCALING_LIST_FULL
+      deltasrc[4096] = scalingList->getScalingListDC(scalingListId) - ((PredListId >= SCALING_LIST_1D_START_16x16) ? ((scalingListId == PredListId) ? 16 : scalingList->getScalingListDC(PredListId)) : srcPred[scan[0].idx]);
+#else
       deltasrc[64] = scalingList->getScalingListDC(scalingListId) - ((PredListId >= SCALING_LIST_1D_START_16x16) ? ((scalingListId == PredListId) ? 16 : scalingList->getScalingListDC(PredListId)) : srcPred[scan[0].idx]);
+#endif
     }
     for (int i = 0; i < coefNum; i++)
     {
@@ -3086,8 +3103,13 @@ void HLSWriter::xCodeScalingList(const ScalingList* scalingList, uint32_t scalin
   {
     if (isPredictor)
     {
+#if SCALING_LIST_FULL
+      data = deltasrc[4096];
+      nextCoef = deltasrc[4096];
+#else
       data = deltasrc[64];
       nextCoef = deltasrc[64];
+#endif
     }
     else
     {
@@ -3099,7 +3121,11 @@ void HLSWriter::xCodeScalingList(const ScalingList* scalingList, uint32_t scalin
   }
   for(int i=0;i<coefNum;i++)
   {
+#if SCALING_LIST_FULL
+    if (scalingListId >= SCALING_LIST_1D_START_64x64 && scan[i].x >= JVET_C0024_ZERO_OUT_TH && scan[i].y >= JVET_C0024_ZERO_OUT_TH)
+#else
     if (scalingListId >= SCALING_LIST_1D_START_64x64 && scan[i].x >= 4 && scan[i].y >= 4)
+#endif
       continue;
     data = (isPredictor) ? (deltasrc[i] - nextCoef) : (src[scan[i].idx] - nextCoef);
     nextCoef = (isPredictor) ? deltasrc[i] : src[scan[i].idx];

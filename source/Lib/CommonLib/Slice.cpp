@@ -3955,7 +3955,16 @@ int ScalingList::lengthSvlc(int code)
 void ScalingList::codePredScalingList(int* scalingList, const int* scalingListPred, int scalingListDC, int scalingListPredDC, int scalingListId, int& bitsCost) //sizeId, listId is current to-be-coded matrix idx
 {
   int deltaValue = 0;
+#if SCALING_LIST_FULL
+  int matrixSize =   (scalingListId < SCALING_LIST_1D_START_4x4)   ? 2
+                   : (scalingListId < SCALING_LIST_1D_START_8x8)   ? 4
+                   : (scalingListId < SCALING_LIST_1D_START_16x16) ? 8
+                   : (scalingListId < SCALING_LIST_1D_START_32x32) ? 16
+                   : (scalingListId < SCALING_LIST_1D_START_64x64) ? 32
+                   : 64;
+#else
   int matrixSize = (scalingListId < SCALING_LIST_1D_START_4x4) ? 2 : (scalingListId < SCALING_LIST_1D_START_8x8) ? 4 : 8;
+#endif
   int coefNum = matrixSize*matrixSize;
   ScanElement *scan = g_scanOrder[SCAN_UNGROUPED][SCAN_DIAG][gp_sizeIdxInfo->idxFrom(matrixSize)][gp_sizeIdxInfo->idxFrom(matrixSize)];
   int nextCoef = 0;
@@ -3982,7 +3991,11 @@ void ScalingList::codePredScalingList(int* scalingList, const int* scalingListPr
   }
   for (int i = 0; i < coefNum; i++)
   {
+#if SCALING_LIST_FULL
+    if (scalingListId >= SCALING_LIST_1D_START_64x64 && scan[i].x >= JVET_C0024_ZERO_OUT_TH && scan[i].y >= JVET_C0024_ZERO_OUT_TH)
+#else
     if (scalingListId >= SCALING_LIST_1D_START_64x64 && scan[i].x >= 4 && scan[i].y >= 4)
+#endif
     {
       continue;
     }
@@ -3996,7 +4009,16 @@ void ScalingList::codePredScalingList(int* scalingList, const int* scalingListPr
 
 void ScalingList::codeScalingList(int* scalingList, int scalingListDC, int scalingListId, int& bitsCost) //sizeId, listId is current to-be-coded matrix idx
 {
+#if SCALING_LIST_FULL
+  int matrixSize =   (scalingListId < SCALING_LIST_1D_START_4x4)   ? 2
+                   : (scalingListId < SCALING_LIST_1D_START_8x8)   ? 4
+                   : (scalingListId < SCALING_LIST_1D_START_16x16) ? 8
+                   : (scalingListId < SCALING_LIST_1D_START_32x32) ? 16
+                   : (scalingListId < SCALING_LIST_1D_START_64x64) ? 32
+                   : 64;
+#else
   int matrixSize = (scalingListId < SCALING_LIST_1D_START_4x4) ? 2 : (scalingListId < SCALING_LIST_1D_START_8x8) ? 4 : 8;
+#endif
   int coefNum = matrixSize * matrixSize;
   ScanElement *scan = g_scanOrder[SCAN_UNGROUPED][SCAN_DIAG][gp_sizeIdxInfo->idxFrom(matrixSize)][gp_sizeIdxInfo->idxFrom(matrixSize)];
   int nextCoef = SCALING_LIST_START_VALUE;
@@ -4011,7 +4033,11 @@ void ScalingList::codeScalingList(int* scalingList, int scalingListDC, int scali
 
   for (int i = 0; i < coefNum; i++)
   {
+#if SCALING_LIST_FULL
+    if (scalingListId >= SCALING_LIST_1D_START_64x64 && scan[i].x >= JVET_C0024_ZERO_OUT_TH && scan[i].y >= JVET_C0024_ZERO_OUT_TH)
+#else
     if (scalingListId >= SCALING_LIST_1D_START_64x64 && scan[i].x >= 4 && scan[i].y >= 4)
+#endif
     {
       continue;
     }
@@ -4030,8 +4056,23 @@ void ScalingList::CheckBestPredScalingList(int scalingListId, int predListId, in
   int scalingListPredDC = (predListId >= SCALING_LIST_1D_START_16x16) ? ((scalingListId == predListId) ? 16 : getScalingListDC(predListId)) : -1;
 
   int bitsCost = 0;
+#if SCALING_LIST_FULL
+    int matrixSize     = (scalingListId < SCALING_LIST_1D_START_4x4)   ? 2
+                       : (scalingListId < SCALING_LIST_1D_START_8x8)   ? 4
+                       : (scalingListId < SCALING_LIST_1D_START_16x16) ? 8
+                       : (scalingListId < SCALING_LIST_1D_START_32x32) ? 16
+                       : (scalingListId < SCALING_LIST_1D_START_64x64) ? 32
+                       : 64;
+    int predMatrixSize = (predListId    < SCALING_LIST_1D_START_4x4)   ? 2
+                       : (predListId    < SCALING_LIST_1D_START_8x8)   ? 4
+                       : (predListId    < SCALING_LIST_1D_START_16x16) ? 8
+                       : (predListId    < SCALING_LIST_1D_START_32x32) ? 16
+                       : (predListId    < SCALING_LIST_1D_START_64x64) ? 32
+                       : 64;
+#else
   int matrixSize = (scalingListId < SCALING_LIST_1D_START_4x4) ? 2 : (scalingListId < SCALING_LIST_1D_START_8x8) ? 4 : 8;
   int predMatrixSize = (predListId < SCALING_LIST_1D_START_4x4) ? 2 : (predListId < SCALING_LIST_1D_START_8x8) ? 4 : 8;
+#endif
 
   CHECK(matrixSize != predMatrixSize, "Predictor size mismatch");
 
@@ -4043,7 +4084,16 @@ void ScalingList::CheckBestPredScalingList(int scalingListId, int predListId, in
 
 void ScalingList::processRefMatrix(uint32_t scalinListId, uint32_t refListId)
 {
+#if SCALING_LIST_FULL
+  int matrixSize =   (scalinListId < SCALING_LIST_1D_START_4x4)   ? 2
+                   : (scalinListId < SCALING_LIST_1D_START_8x8)   ? 4
+                   : (scalinListId < SCALING_LIST_1D_START_16x16) ? 8
+                   : (scalinListId < SCALING_LIST_1D_START_32x32) ? 16
+                   : (scalinListId < SCALING_LIST_1D_START_64x64) ? 32
+                   : 64;
+#else
   int matrixSize = (scalinListId < SCALING_LIST_1D_START_4x4) ? 2 : (scalinListId < SCALING_LIST_1D_START_8x8) ? 4 : 8;
+#endif
   ::memcpy(getScalingListAddress(scalinListId), ((scalinListId == refListId) ? getScalingListDefaultAddress(refListId) : getScalingListAddress(refListId)), sizeof(int)*matrixSize*matrixSize);
 }
 
@@ -4058,8 +4108,23 @@ void ScalingList::checkPredMode(uint32_t scalingListId)
   for (int predListIdx = (int)scalingListId; predListIdx >= 0; predListIdx--)
   {
 
+#if SCALING_LIST_FULL
+    int matrixSize     = (scalingListId < SCALING_LIST_1D_START_4x4)   ? 2
+                       : (scalingListId < SCALING_LIST_1D_START_8x8)   ? 4
+                       : (scalingListId < SCALING_LIST_1D_START_16x16) ? 8
+                       : (scalingListId < SCALING_LIST_1D_START_32x32) ? 16
+                       : (scalingListId < SCALING_LIST_1D_START_64x64) ? 32
+                       : 64;
+    int predMatrixSize = (predListIdx   < SCALING_LIST_1D_START_4x4)   ? 2
+                       : (predListIdx   < SCALING_LIST_1D_START_8x8)   ? 4
+                       : (predListIdx   < SCALING_LIST_1D_START_16x16) ? 8
+                       : (predListIdx   < SCALING_LIST_1D_START_32x32) ? 16
+                       : (predListIdx   < SCALING_LIST_1D_START_64x64) ? 32
+                       : 64;
+#else
     int matrixSize = (scalingListId < SCALING_LIST_1D_START_4x4) ? 2 : (scalingListId < SCALING_LIST_1D_START_8x8) ? 4 : 8;
     int predMatrixSize = (predListIdx < SCALING_LIST_1D_START_4x4) ? 2 : (predListIdx < SCALING_LIST_1D_START_8x8) ? 4 : 8;
+#endif
     if (((scalingListId == SCALING_LIST_1D_START_2x2 || scalingListId == SCALING_LIST_1D_START_4x4 || scalingListId == SCALING_LIST_1D_START_8x8) && predListIdx != (int)scalingListId) || matrixSize != predMatrixSize)
     {
       continue;
