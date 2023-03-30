@@ -660,8 +660,13 @@ void Quant::xSetRecScalingListEnc(ScalingList *scalingList, uint32_t listId, uin
     quantcoeff,
     (quantScales << LOG2_SCALING_LIST_NEUTRAL_VALUE),
     height, width,
+#if SCALING_LIST_FULL
+    0, // <- corresponde a 'ratio'. Da igual, al ser rectangular no se utiliza este argumento en la función
+    ((largeSideId == 7) ? 64 : g_scalingListSizeX[largeSideId]),
+#else
     ((largeSideId>3) ? 2 : 1),
     ((largeSideId >= 3) ? 8 : 4),
+#endif
     scalingList->getScalingListDC(scalingListId));
 }
 
@@ -683,8 +688,14 @@ void Quant::xSetRecScalingListDec(const ScalingList &scalingList, uint32_t listI
   processScalingListDec(coeff,
                         dequantcoeff,
                         invQuantScale,
-                        height, width, (largeSideId>3) ? 2 : 1,
+                        height, width,
+#if SCALING_LIST_FULL
+                        0, // <- corresponde a 'ratio'. Da igual, al ser rectangular no se utiliza este argumento en la función
+                        ((largeSideId == 7) ? 64 : g_scalingListSizeX[largeSideId]),
+#else
+                        (largeSideId>3) ? 2 : 1,
                         (largeSideId >= 3 ? 8 : 4),
+#endif
                         scalingList.getScalingListDC(scalingListId));
 }
 /** set flat matrix value to quantized coefficient

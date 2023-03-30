@@ -4051,7 +4051,19 @@ void ScalingList::CheckBestPredScalingList(int scalingListId, int predListId, in
 {
   //check previously coded matrix as a predictor, code "lengthUvlc" function
   int *scalingList = getScalingListAddress(scalingListId);
+#if SCALING_LIST_FULL
+  const bool isIntra         = isIntraScalingList(scalingListId);
+  const int *scalingListPred = (scalingListId == predListId) ?
+    ((predListId < SCALING_LIST_1D_START_4x4)     ? g_quantInterDefault2x2
+      : (predListId < SCALING_LIST_1D_START_8x8)   ? (isIntra ? g_quantIntraDefault4x4 : g_quantInterDefault4x4)
+      : (predListId < SCALING_LIST_1D_START_16x16) ? (isIntra ? g_quantIntraDefault8x8 : g_quantInterDefault8x8)
+      : (predListId < SCALING_LIST_1D_START_32x32) ? (isIntra ? g_quantIntraDefault16x16 : g_quantInterDefault16x16)
+      : (predListId < SCALING_LIST_1D_START_64x64) ? (isIntra ? g_quantIntraDefault32x32 : g_quantInterDefault32x32)
+      : (isIntra ? g_quantIntraDefault64x64 : g_quantInterDefault64x64))
+    : getScalingListAddress(predListId);
+#else
   const int *scalingListPred = (scalingListId == predListId) ? ((predListId < SCALING_LIST_1D_START_8x8) ? g_quantTSDefault4x4 : g_quantIntraDefault8x8) : getScalingListAddress(predListId);
+#endif
   int scalingListDC = (scalingListId >= SCALING_LIST_1D_START_16x16) ? getScalingListDC(scalingListId) : -1;
   int scalingListPredDC = (predListId >= SCALING_LIST_1D_START_16x16) ? ((scalingListId == predListId) ? 16 : getScalingListDC(predListId)) : -1;
 
@@ -4353,11 +4365,13 @@ const int* ScalingList::getScalingListDefaultAddress(uint32_t scalingListId)
 {
   const int *src = 0;
 #if SCALING_LIST_FULL
-  int sizeId =   (scalingListId < SCALING_LIST_1D_START_8x8)   ? SCALING_LIST_4x4
+  int sizeId =   (scalingListId < SCALING_LIST_1D_START_4x4)   ? SCALING_LIST_2x2
+               : (scalingListId < SCALING_LIST_1D_START_8x8)   ? SCALING_LIST_4x4
                : (scalingListId < SCALING_LIST_1D_START_16x16) ? SCALING_LIST_8x8
                : (scalingListId < SCALING_LIST_1D_START_32x32) ? SCALING_LIST_16x16
                : (scalingListId < SCALING_LIST_1D_START_64x64) ? SCALING_LIST_32x32
                                                                : SCALING_LIST_64x64;
+  const bool isIntra = isIntraScalingList(scalingListId);
 #else
   int sizeId = (scalingListId < SCALING_LIST_1D_START_8x8) ? 2 : 3;
 #endif
@@ -4365,28 +4379,36 @@ const int* ScalingList::getScalingListDefaultAddress(uint32_t scalingListId)
   {
     case SCALING_LIST_1x1:
     case SCALING_LIST_2x2:
+#if SCALING_LIST_FULL
+      src = g_quantInterDefault2x2; // Only Inter 2x2 QM
+      break;
+#endif
     case SCALING_LIST_4x4:
+#if SCALING_LIST_FULL
+      src = isIntra ? g_quantIntraDefault4x4 : g_quantInterDefault4x4;
+#else
       src = g_quantTSDefault4x4;
+#endif
       break;
     case SCALING_LIST_8x8:
 #if SCALING_LIST_FULL
-    src = g_quantInterDefault8x8;
+      src = isIntra ? g_quantIntraDefault8x8 : g_quantInterDefault8x8;
       break;
 #endif
     case SCALING_LIST_16x16:
 #if SCALING_LIST_FULL
-      src = g_quantInterDefault16x16;
+      src = isIntra ? g_quantIntraDefault16x16 : g_quantInterDefault16x16;
       break;
 #endif
     case SCALING_LIST_32x32:
 #if SCALING_LIST_FULL
-      src = g_quantInterDefault32x32;
+      src = isIntra ? g_quantIntraDefault32x32 : g_quantInterDefault32x32;
       break;
 #endif
     case SCALING_LIST_64x64:
     case SCALING_LIST_128x128:
 #if SCALING_LIST_FULL
-      src = g_quantInterDefault64x64;
+      src = isIntra ? g_quantIntraDefault64x64 : g_quantInterDefault64x64;
 #else
       src = g_quantInterDefault8x8;
 #endif
@@ -4438,6 +4460,17 @@ bool ScalingList::isLumaScalingList( int scalingListId) const
   return (scalingListId % MAX_NUM_COMPONENT == SCALING_LIST_1D_START_4x4 || scalingListId == SCALING_LIST_1D_START_64x64 + 1);
 }
 
+#if SCALING_LIST_FULL
+bool ScalingList::isIntraScalingList( int scalingListId)
+{
+  for (int i = 0; i < 13; i++)
+  {
+    if (g_scalingListIntra[i] == scalingListId)
+      return 1;
+  }
+  return 0;
+}
+#endif
 uint32_t PreCalcValues::getValIdx( const Slice &slice, const ChannelType chType ) const
 {
   return slice.isIntra() ? ( ISingleTree ? 0 : ( chType << 1 ) ) : 1;

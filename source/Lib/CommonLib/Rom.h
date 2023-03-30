@@ -173,7 +173,13 @@ const char* nalUnitTypeToString(NalUnitType type);
 extern const char *MatrixType   [SCALING_LIST_SIZE_NUM][SCALING_LIST_NUM];
 extern const char *MatrixType_DC[SCALING_LIST_SIZE_NUM][SCALING_LIST_NUM];
 
+#if SCALING_LIST_FULL
+extern const int g_quantInterDefault2x2[2*2];
+extern const int g_quantIntraDefault4x4[4*4];
+extern const int g_quantInterDefault4x4[4*4];
+#else
 extern const int g_quantTSDefault4x4   [4*4];
+#endif
 extern const int g_quantIntraDefault8x8[8*8];
 extern const int g_quantInterDefault8x8[8*8];
 #if SCALING_LIST_FULL
@@ -188,6 +194,9 @@ extern const int g_quantInterDefault64x64[64*64];
 extern const uint32_t g_scalingListSize [SCALING_LIST_SIZE_NUM];
 extern const uint32_t g_scalingListSizeX[SCALING_LIST_SIZE_NUM];
 extern const uint32_t g_scalingListId[SCALING_LIST_SIZE_NUM][SCALING_LIST_NUM];
+#if SCALING_LIST_FULL
+extern const uint32_t g_scalingListIntra[13];
+#endif
 
 extern MsgLevel g_verbosity;
 
