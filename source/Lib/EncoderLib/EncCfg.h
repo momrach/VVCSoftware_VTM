@@ -828,6 +828,10 @@ protected:
   uint32_t      m_maxNumIBCMergeCand;                 ///< Max number of IBC merge candidates
   ScalingListMode m_useScalingListId;             ///< Using quantization matrix i.e. 0=off, 1=default, 2=file.
   std::string m_scalingListFileName;              ///< quantization matrix file name
+#if SCALING_LIST_FULL
+  uint32_t    m_scalingListMaxIntra;
+  uint32_t    m_scalingListMaxInter;
+#endif
   bool      m_disableScalingMatrixForAlternativeColourSpace;
   bool      m_scalingMatrixDesignatedColourSpace;
   bool      m_sliceLevelRpl;                      ///< code reference picture lists in slice headers rather than picture header
@@ -2264,6 +2268,12 @@ public:
   ScalingListMode getUseScalingListId    ()                          { return m_useScalingListId;      }
   void         setScalingListFileName       ( const std::string &s ) { m_scalingListFileName = s;      }
   const std::string& getScalingListFileName () const                 { return m_scalingListFileName;   }
+#if SCALING_LIST_FULL
+  void         setScalingListMaxIntra    ( uint32_t u )              { m_scalingListMaxIntra = u;      }
+  uint32_t     getScalingListMaxIntra    ()                          { return m_scalingListMaxIntra;   }
+  void         setScalingListMaxInter    ( uint32_t u )              { m_scalingListMaxInter = u;      }
+  uint32_t     getScalingListMaxInter    ()                          { return m_scalingListMaxInter;   }
+#endif
   void         setDisableScalingMatrixForAlternativeColourSpace(bool b) { m_disableScalingMatrixForAlternativeColourSpace = b; }
   bool         getDisableScalingMatrixForAlternativeColourSpace()    { return m_disableScalingMatrixForAlternativeColourSpace; }
   void         setScalingMatrixDesignatedColourSpace (bool b)        { m_scalingMatrixDesignatedColourSpace = b; }

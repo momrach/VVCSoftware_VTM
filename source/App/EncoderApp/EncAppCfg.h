@@ -805,6 +805,10 @@ protected:
 #endif
   ScalingListMode m_useScalingListId;                         ///< using quantization matrix
   std::string m_scalingListFileName;                          ///< quantization matrix file name
+#if SCALING_LIST_FULL
+  uint32_t  m_scalingListMaxIntra;
+  uint32_t  m_scalingListMaxInter;
+#endif
   bool      m_disableScalingMatrixForLfnstBlks;
   bool      m_disableScalingMatrixForAlternativeColourSpace;
   bool      m_scalingMatrixDesignatedColourSpace;

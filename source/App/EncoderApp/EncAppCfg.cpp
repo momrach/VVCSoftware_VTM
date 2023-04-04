@@ -1245,6 +1245,10 @@ bool EncAppCfg::parseCfg( int argc, char* argv[] )
   ("EntryPointsPresent",                              m_entryPointPresentFlag,                           true, "0: entry points is not present; 1 entry points may be present in slice header")
   ("ScalingList",                                     m_useScalingListId,                    SCALING_LIST_OFF, "0/off: no scaling list, 1/default: default scaling lists, 2/file: scaling lists specified in ScalingListFile")
   ("ScalingListFile",                                 m_scalingListFileName,                       string(""), "Scaling list file name. Use an empty string to produce help.")
+#if SCALING_LIST_FULL
+  ("ScalingListMaxIntra,-slmA",                       m_scalingListMaxIntra,                             115u, "Max value of intra coeff matrix (min value is always 16), default is 115")
+  ("ScalingListMaxInter,-slmE",                       m_scalingListMaxInter,                              91u, "Max value of inter coeff matrix (min value is always 16), default is 91")
+#endif
   ("DisableScalingMatrixForLFNST",                    m_disableScalingMatrixForLfnstBlks,                true, "Disable scaling matrices, when enabled, for LFNST-coded blocks")
   ("DisableScalingMatrixForAlternativeColourSpace",   m_disableScalingMatrixForAlternativeColourSpace,  false, "Disable scaling matrices when the colour space is not equal to the designated colour space of scaling matrix")
   ("ScalingMatrixDesignatedColourSpace",              m_scalingMatrixDesignatedColourSpace,              true, "Indicates if the designated colour space of scaling matrices is equal to the original colour space")

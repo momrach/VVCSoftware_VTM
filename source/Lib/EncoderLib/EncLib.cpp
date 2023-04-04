@@ -396,12 +396,20 @@ void EncLib::xInitScalingLists( SPS &sps, APS &aps )
   }
   else if(getUseScalingListId() == SCALING_LIST_DEFAULT)
   {
+#if SCALING_LIST_FULL
+    quant->setScalingListMaxIntra( m_scalingListMaxIntra );
+    quant->setScalingListMaxInter( m_scalingListMaxInter );
+#endif
     aps.getScalingList().setDefaultScalingList ();
     quant->setScalingList( &( aps.getScalingList() ), maxLog2TrDynamicRange, sps.getBitDepths() );
     quant->setUseScalingList(true);
   }
   else if(getUseScalingListId() == SCALING_LIST_FILE_READ)
   {
+#if SCALING_LIST_FULL
+    quant->setScalingListMaxIntra( m_scalingListMaxIntra );
+    quant->setScalingListMaxInter( m_scalingListMaxInter );
+#endif
     aps.getScalingList().setDefaultScalingList();
     CHECK( aps.getScalingList().xParseScalingList( getScalingListFileName() ), "Error Parsing Scaling List Input File" );
     aps.getScalingList().checkDcOfMatrix();

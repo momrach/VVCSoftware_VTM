@@ -128,6 +128,8 @@ public:
   }
   void setScalingListDec         ( const ScalingList &scalingList);
 #if SCALING_LIST_FULL
+  void setScalingListMaxIntra    ( uint32_t max_value ) { m_scalingListMaxIntra = max_value; }
+  void setScalingListMaxInter    ( uint32_t max_value ) { m_scalingListMaxInter = max_value; }
   void rescale_and_ceil_C        ( const double *input, int *output, size_t input_size, double min_val, double max_val);
   void calculateScalingListFull  ( int *sour, const uint32_t width, const uint32_t height, double min_val, double max_val);
 #endif
@@ -177,6 +179,10 @@ private:
   bool     m_resetStore;
   bool     m_scalingListEnabledFlag;
   bool     m_isScalingListOwner;
+#if SCALING_LIST_FULL
+  uint32_t  m_scalingListMaxIntra;
+  uint32_t  m_scalingListMaxInter;
+#endif
 
   int      *m_quantCoef            [SCALING_LIST_SIZE_NUM][SCALING_LIST_SIZE_NUM][SCALING_LIST_NUM][SCALING_LIST_REM_NUM]; ///< array of quantization matrix coefficient 4x4
   int      *m_dequantCoef          [SCALING_LIST_SIZE_NUM][SCALING_LIST_SIZE_NUM][SCALING_LIST_NUM][SCALING_LIST_REM_NUM]; ///< array of dequantization matrix coefficient 4x4
