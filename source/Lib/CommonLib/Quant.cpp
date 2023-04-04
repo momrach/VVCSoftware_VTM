@@ -515,10 +515,22 @@ void Quant::setScalingList(ScalingList *scalingList, const int maxLog2TrDynamicR
       scalingListId = g_scalingListId[size][list];
       if (scalingList->getChromaScalingListPresentFlag() || scalingList->isLumaScalingList(scalingListId))
       {
+#if SCALING_LIST_FULL
+        int *new_coeff_intra = (int *) malloc(g_scalingListSizeX[size] * g_scalingListSizeX[size] * sizeof(int));
+        int *new_coeff_inter = (int *) malloc(g_scalingListSizeX[size] * g_scalingListSizeX[size] * sizeof(int));
+        calculateScalingListFull(new_coeff_intra, g_scalingListSizeX[size], g_scalingListSizeX[size], 16.0, 115.0);
+        calculateScalingListFull(new_coeff_inter, g_scalingListSizeX[size], g_scalingListSizeX[size], 16.0, 91.0);
+#endif
         for(int qp = minimumQp; qp < maximumQp; qp++)
         {
+#if SCALING_LIST_FULL
+          bool isIntraScalingList = scalingList->isIntraScalingList(scalingListId); // Check if ScalingListId is intra or inter
+          xSetScalingListEnc(scalingList, list, size, qp, scalingListId, isIntraScalingList ? new_coeff_intra : new_coeff_inter);
+          xSetScalingListDec(*scalingList, list, size, qp, scalingListId, isIntraScalingList ? new_coeff_intra : new_coeff_inter);
+#else
           xSetScalingListEnc(scalingList, list, size, qp, scalingListId);
           xSetScalingListDec(*scalingList, list, size, qp, scalingListId);
+#endif
         }
       }
       else // chroma QMs in 400
@@ -542,7 +554,7 @@ void Quant::setScalingList(ScalingList *scalingList, const int maxLog2TrDynamicR
       int *new_coeff_inter = (int *) malloc(g_scalingListSizeX[sizeh] * g_scalingListSizeX[sizew] * sizeof(int));
       calculateScalingListFull(new_coeff_intra, g_scalingListSizeX[sizew], g_scalingListSizeX[sizeh], 16.0, 115.0);
       calculateScalingListFull(new_coeff_inter, g_scalingListSizeX[sizew], g_scalingListSizeX[sizeh], 16.0, 91.0);
-#endif      
+#endif
       for (uint32_t list = 0; list < SCALING_LIST_NUM; list++) //9
       {
         int largerSide = (sizew > sizeh) ? sizew : sizeh;
@@ -587,9 +599,20 @@ void Quant::setScalingListDec(const ScalingList &scalingList)
         continue;
       }
       scalingListId = g_scalingListId[size][list];
+#if SCALING_LIST_FULL
+      int *new_coeff_intra = (int *) malloc(g_scalingListSizeX[size] * g_scalingListSizeX[size] * sizeof(int));
+      int *new_coeff_inter = (int *) malloc(g_scalingListSizeX[size] * g_scalingListSizeX[size] * sizeof(int));
+      calculateScalingListFull(new_coeff_intra, g_scalingListSizeX[size], g_scalingListSizeX[size], 16.0, 115.0);
+      calculateScalingListFull(new_coeff_inter, g_scalingListSizeX[size], g_scalingListSizeX[size], 16.0, 91.0);
+#endif
       for(int qp = minimumQp; qp < maximumQp; qp++)
       {
+#if SCALING_LIST_FULL
+        bool isIntraScalingList = scalingList.isIntraScalingList(scalingListId); // Check if ScalingListId is intra or inter
+        xSetScalingListDec(scalingList, list, size, qp, scalingListId, isIntraScalingList ? new_coeff_intra : new_coeff_inter);
+#else
         xSetScalingListDec(scalingList, list, size, qp, scalingListId);
+#endif
       }
     }
   }
@@ -633,13 +656,19 @@ void Quant::setScalingListDec(const ScalingList &scalingList)
   }
 }
 
+#if SCALING_LIST_FULL
+void Quant::xSetScalingListEnc(ScalingList *scalingList, uint32_t listId, uint32_t sizeId, int qp, uint32_t scalingListId, int *coeff)
+#else
 void Quant::xSetScalingListEnc(ScalingList *scalingList, uint32_t listId, uint32_t sizeId, int qp, uint32_t scalingListId)
+#endif
 {
   uint32_t width  = g_scalingListSizeX[sizeId];
   uint32_t height = g_scalingListSizeX[sizeId];
   uint32_t ratio  = g_scalingListSizeX[sizeId]/std::min(MAX_MATRIX_SIZE_NUM,(int)g_scalingListSizeX[sizeId]);
   int *quantcoeff;
+#if !(SCALING_LIST_FULL)
   int *coeff = scalingList->getScalingListAddress(scalingListId);
+#endif
   quantcoeff  = getQuantCoeff(listId, qp, sizeId, sizeId);
 
   const bool blockIsNotPowerOf4 = ((floorLog2(width) + floorLog2(height)) & 1) == 1;
@@ -653,13 +682,19 @@ void Quant::xSetScalingListEnc(ScalingList *scalingList, uint32_t listId, uint32
                         scalingList->getScalingListDC(scalingListId));
 }
 
+#if SCALING_LIST_FULL
+void Quant::xSetScalingListDec(const ScalingList &scalingList, uint32_t listId, uint32_t sizeId, int qp, uint32_t scalingListId, int *coeff)
+#else
 void Quant::xSetScalingListDec(const ScalingList &scalingList, uint32_t listId, uint32_t sizeId, int qp, uint32_t scalingListId)
+#endif
 {
   uint32_t width  = g_scalingListSizeX[sizeId];
   uint32_t height = g_scalingListSizeX[sizeId];
   uint32_t ratio  = g_scalingListSizeX[sizeId]/std::min(MAX_MATRIX_SIZE_NUM,(int)g_scalingListSizeX[sizeId]);
   int *dequantcoeff;
+#if !(SCALING_LIST_FULL)
   const int *coeff = scalingList.getScalingListAddress(scalingListId);
+#endif
 
   dequantcoeff = getDequantCoeff(listId, qp, sizeId, sizeId);
 
