@@ -806,7 +806,9 @@ protected:
   ScalingListMode m_useScalingListId;                         ///< using quantization matrix
   std::string m_scalingListFileName;                          ///< quantization matrix file name
 #if SCALING_LIST_FULL
+  uint32_t  m_scalingListMinIntra;
   uint32_t  m_scalingListMaxIntra;
+  uint32_t  m_scalingListMinInter;
   uint32_t  m_scalingListMaxInter;
 #endif
   bool      m_disableScalingMatrixForLfnstBlks;

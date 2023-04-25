@@ -1162,7 +1162,9 @@ void EncApp::xInitLibCfg()
   m_cEncLib.setUseScalingListId                                  ( m_useScalingListId  );
   m_cEncLib.setScalingListFileName                               ( m_scalingListFileName );
 #if SCALING_LIST_FULL
+  m_cEncLib.setScalingListMinIntra                               ( m_scalingListMinIntra );
   m_cEncLib.setScalingListMaxIntra                               ( m_scalingListMaxIntra );
+  m_cEncLib.setScalingListMinInter                               ( m_scalingListMinInter );
   m_cEncLib.setScalingListMaxInter                               ( m_scalingListMaxInter );
 #endif
   m_cEncLib.setDisableScalingMatrixForLfnstBlks                  ( m_disableScalingMatrixForLfnstBlks);

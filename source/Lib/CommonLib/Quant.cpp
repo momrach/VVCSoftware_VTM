@@ -518,8 +518,8 @@ void Quant::setScalingList(ScalingList *scalingList, const int maxLog2TrDynamicR
 #if SCALING_LIST_FULL
         int *new_coeff_intra = (int *) malloc(g_scalingListSizeX[size] * g_scalingListSizeX[size] * sizeof(int));
         int *new_coeff_inter = (int *) malloc(g_scalingListSizeX[size] * g_scalingListSizeX[size] * sizeof(int));
-        calculateScalingListFull(new_coeff_intra, g_scalingListSizeX[size], g_scalingListSizeX[size], 16.0, (double)m_scalingListMaxIntra);
-        calculateScalingListFull(new_coeff_inter, g_scalingListSizeX[size], g_scalingListSizeX[size], 16.0, (double)m_scalingListMaxInter);
+        calculateScalingListFull(new_coeff_intra, g_scalingListSizeX[size], g_scalingListSizeX[size], (double)m_scalingListMinIntra, (double)m_scalingListMaxIntra);
+        calculateScalingListFull(new_coeff_inter, g_scalingListSizeX[size], g_scalingListSizeX[size], (double)m_scalingListMinInter, (double)m_scalingListMaxInter);
 #endif
         for(int qp = minimumQp; qp < maximumQp; qp++)
         {
@@ -552,8 +552,8 @@ void Quant::setScalingList(ScalingList *scalingList, const int maxLog2TrDynamicR
 #if SCALING_LIST_FULL
       int *new_coeff_intra = (int *) malloc(g_scalingListSizeX[sizeh] * g_scalingListSizeX[sizew] * sizeof(int));
       int *new_coeff_inter = (int *) malloc(g_scalingListSizeX[sizeh] * g_scalingListSizeX[sizew] * sizeof(int));
-      calculateScalingListFull(new_coeff_intra, g_scalingListSizeX[sizew], g_scalingListSizeX[sizeh], 16.0, (double)m_scalingListMaxIntra);
-      calculateScalingListFull(new_coeff_inter, g_scalingListSizeX[sizew], g_scalingListSizeX[sizeh], 16.0, (double)m_scalingListMaxInter);
+      calculateScalingListFull(new_coeff_intra, g_scalingListSizeX[sizew], g_scalingListSizeX[sizeh], (double)m_scalingListMinIntra, (double)m_scalingListMaxIntra);
+      calculateScalingListFull(new_coeff_inter, g_scalingListSizeX[sizew], g_scalingListSizeX[sizeh], (double)m_scalingListMinInter, (double)m_scalingListMaxInter);
 #endif
       for (uint32_t list = 0; list < SCALING_LIST_NUM; list++) //9
       {
@@ -602,8 +602,8 @@ void Quant::setScalingListDec(const ScalingList &scalingList)
 #if SCALING_LIST_FULL
       int *new_coeff_intra = (int *) malloc(g_scalingListSizeX[size] * g_scalingListSizeX[size] * sizeof(int));
       int *new_coeff_inter = (int *) malloc(g_scalingListSizeX[size] * g_scalingListSizeX[size] * sizeof(int));
-      calculateScalingListFull(new_coeff_intra, g_scalingListSizeX[size], g_scalingListSizeX[size], 16.0, (double)m_scalingListMaxIntra);
-      calculateScalingListFull(new_coeff_inter, g_scalingListSizeX[size], g_scalingListSizeX[size], 16.0, (double)m_scalingListMaxInter);
+      calculateScalingListFull(new_coeff_intra, g_scalingListSizeX[size], g_scalingListSizeX[size], (double)m_scalingListMinIntra, (double)m_scalingListMaxIntra);
+      calculateScalingListFull(new_coeff_inter, g_scalingListSizeX[size], g_scalingListSizeX[size], (double)m_scalingListMinInter, (double)m_scalingListMaxInter);
 #endif
       for(int qp = minimumQp; qp < maximumQp; qp++)
       {
@@ -630,8 +630,8 @@ void Quant::setScalingListDec(const ScalingList &scalingList)
 #if SCALING_LIST_FULL
       int *new_coeff_intra = (int *) malloc(g_scalingListSizeX[sizeh] * g_scalingListSizeX[sizew] * sizeof(int));
       int *new_coeff_inter = (int *) malloc(g_scalingListSizeX[sizeh] * g_scalingListSizeX[sizew] * sizeof(int));
-      calculateScalingListFull(new_coeff_intra, g_scalingListSizeX[sizew], g_scalingListSizeX[sizeh], 16.0, (double)m_scalingListMaxIntra);
-      calculateScalingListFull(new_coeff_inter, g_scalingListSizeX[sizew], g_scalingListSizeX[sizeh], 16.0, (double)m_scalingListMaxInter);
+      calculateScalingListFull(new_coeff_intra, g_scalingListSizeX[sizew], g_scalingListSizeX[sizeh], (double)m_scalingListMinIntra, (double)m_scalingListMaxIntra);
+      calculateScalingListFull(new_coeff_inter, g_scalingListSizeX[sizew], g_scalingListSizeX[sizeh], (double)m_scalingListMinInter, (double)m_scalingListMaxInter);
 #endif
       for (uint32_t list = 0; list < SCALING_LIST_NUM; list++) //9
       {

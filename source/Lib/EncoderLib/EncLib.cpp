@@ -397,7 +397,9 @@ void EncLib::xInitScalingLists( SPS &sps, APS &aps )
   else if(getUseScalingListId() == SCALING_LIST_DEFAULT)
   {
 #if SCALING_LIST_FULL
+    quant->setScalingListMinIntra( m_scalingListMinIntra );
     quant->setScalingListMaxIntra( m_scalingListMaxIntra );
+    quant->setScalingListMinInter( m_scalingListMinInter );
     quant->setScalingListMaxInter( m_scalingListMaxInter );
 #endif
     aps.getScalingList().setDefaultScalingList ();
@@ -407,7 +409,9 @@ void EncLib::xInitScalingLists( SPS &sps, APS &aps )
   else if(getUseScalingListId() == SCALING_LIST_FILE_READ)
   {
 #if SCALING_LIST_FULL
+    quant->setScalingListMinIntra( m_scalingListMinIntra );
     quant->setScalingListMaxIntra( m_scalingListMaxIntra );
+    quant->setScalingListMinInter( m_scalingListMinInter );
     quant->setScalingListMaxInter( m_scalingListMaxInter );
 #endif
     aps.getScalingList().setDefaultScalingList();

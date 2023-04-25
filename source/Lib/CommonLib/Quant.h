@@ -128,7 +128,9 @@ public:
   }
   void setScalingListDec         ( const ScalingList &scalingList);
 #if SCALING_LIST_FULL
+  void setScalingListMinIntra    ( uint32_t min_value ) { m_scalingListMinIntra = min_value; }
   void setScalingListMaxIntra    ( uint32_t max_value ) { m_scalingListMaxIntra = max_value; }
+  void setScalingListMinInter    ( uint32_t min_value ) { m_scalingListMinInter = min_value; }
   void setScalingListMaxInter    ( uint32_t max_value ) { m_scalingListMaxInter = max_value; }
   void rescale_and_ceil_C        ( const double *input, int *output, size_t input_size, double min_val, double max_val);
   void calculateScalingListFull  ( int *sour, const uint32_t width, const uint32_t height, double min_val, double max_val);
@@ -180,7 +182,9 @@ private:
   bool     m_scalingListEnabledFlag;
   bool     m_isScalingListOwner;
 #if SCALING_LIST_FULL
+  uint32_t  m_scalingListMinIntra;
   uint32_t  m_scalingListMaxIntra;
+  uint32_t  m_scalingListMinInter;
   uint32_t  m_scalingListMaxInter;
 #endif
 

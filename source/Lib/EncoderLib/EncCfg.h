@@ -829,7 +829,9 @@ protected:
   ScalingListMode m_useScalingListId;             ///< Using quantization matrix i.e. 0=off, 1=default, 2=file.
   std::string m_scalingListFileName;              ///< quantization matrix file name
 #if SCALING_LIST_FULL
+  uint32_t    m_scalingListMinIntra;
   uint32_t    m_scalingListMaxIntra;
+  uint32_t    m_scalingListMinInter;
   uint32_t    m_scalingListMaxInter;
 #endif
   bool      m_disableScalingMatrixForAlternativeColourSpace;
@@ -2269,8 +2271,12 @@ public:
   void         setScalingListFileName       ( const std::string &s ) { m_scalingListFileName = s;      }
   const std::string& getScalingListFileName () const                 { return m_scalingListFileName;   }
 #if SCALING_LIST_FULL
+  void         setScalingListMinIntra    ( uint32_t u )              { m_scalingListMinIntra = u;      }
+  uint32_t     getScalingListMinIntra    ()                          { return m_scalingListMinIntra;   }
   void         setScalingListMaxIntra    ( uint32_t u )              { m_scalingListMaxIntra = u;      }
   uint32_t     getScalingListMaxIntra    ()                          { return m_scalingListMaxIntra;   }
+  void         setScalingListMinInter    ( uint32_t u )              { m_scalingListMinInter = u;      }
+  uint32_t     getScalingListMinInter    ()                          { return m_scalingListMinInter;   }
   void         setScalingListMaxInter    ( uint32_t u )              { m_scalingListMaxInter = u;      }
   uint32_t     getScalingListMaxInter    ()                          { return m_scalingListMaxInter;   }
 #endif
