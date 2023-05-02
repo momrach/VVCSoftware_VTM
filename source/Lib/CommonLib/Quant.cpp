@@ -885,7 +885,6 @@ void Quant::calculateScalingListFull(int *sour, const uint32_t width, const uint
 
   if (flat)
   {
-    double min_max = -1;
     for (int i = 0; i < bins; i++)
     {
       if (fRad[i] < fqMax )
