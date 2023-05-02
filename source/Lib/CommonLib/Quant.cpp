@@ -518,8 +518,8 @@ void Quant::setScalingList(ScalingList *scalingList, const int maxLog2TrDynamicR
 #if SCALING_LIST_FULL
         int *new_coeff_intra = (int *) malloc(g_scalingListSizeX[size] * g_scalingListSizeX[size] * sizeof(int));
         int *new_coeff_inter = (int *) malloc(g_scalingListSizeX[size] * g_scalingListSizeX[size] * sizeof(int));
-        calculateScalingListFull(new_coeff_intra, g_scalingListSizeX[size], g_scalingListSizeX[size], 16.0, 115.0);
-        calculateScalingListFull(new_coeff_inter, g_scalingListSizeX[size], g_scalingListSizeX[size], 16.0, 91.0);
+        calculateScalingListFull(new_coeff_intra, g_scalingListSizeX[size], g_scalingListSizeX[size]);
+        calculateScalingListFull(new_coeff_inter, g_scalingListSizeX[size], g_scalingListSizeX[size]);
 #endif
         for(int qp = minimumQp; qp < maximumQp; qp++)
         {
@@ -552,8 +552,8 @@ void Quant::setScalingList(ScalingList *scalingList, const int maxLog2TrDynamicR
 #if SCALING_LIST_FULL
       int *new_coeff_intra = (int *) malloc(g_scalingListSizeX[sizeh] * g_scalingListSizeX[sizew] * sizeof(int));
       int *new_coeff_inter = (int *) malloc(g_scalingListSizeX[sizeh] * g_scalingListSizeX[sizew] * sizeof(int));
-      calculateScalingListFull(new_coeff_intra, g_scalingListSizeX[sizew], g_scalingListSizeX[sizeh], 16.0, 115.0);
-      calculateScalingListFull(new_coeff_inter, g_scalingListSizeX[sizew], g_scalingListSizeX[sizeh], 16.0, 91.0);
+      calculateScalingListFull(new_coeff_intra, g_scalingListSizeX[sizew], g_scalingListSizeX[sizeh]);
+      calculateScalingListFull(new_coeff_inter, g_scalingListSizeX[sizew], g_scalingListSizeX[sizeh]);
 #endif
       for (uint32_t list = 0; list < SCALING_LIST_NUM; list++) //9
       {
@@ -602,8 +602,8 @@ void Quant::setScalingListDec(const ScalingList &scalingList)
 #if SCALING_LIST_FULL
       int *new_coeff_intra = (int *) malloc(g_scalingListSizeX[size] * g_scalingListSizeX[size] * sizeof(int));
       int *new_coeff_inter = (int *) malloc(g_scalingListSizeX[size] * g_scalingListSizeX[size] * sizeof(int));
-      calculateScalingListFull(new_coeff_intra, g_scalingListSizeX[size], g_scalingListSizeX[size], 16.0, 115.0);
-      calculateScalingListFull(new_coeff_inter, g_scalingListSizeX[size], g_scalingListSizeX[size], 16.0, 91.0);
+      calculateScalingListFull(new_coeff_intra, g_scalingListSizeX[size], g_scalingListSizeX[size]);
+      calculateScalingListFull(new_coeff_inter, g_scalingListSizeX[size], g_scalingListSizeX[size]);
 #endif
       for(int qp = minimumQp; qp < maximumQp; qp++)
       {
@@ -630,8 +630,8 @@ void Quant::setScalingListDec(const ScalingList &scalingList)
 #if SCALING_LIST_FULL
       int *new_coeff_intra = (int *) malloc(g_scalingListSizeX[sizeh] * g_scalingListSizeX[sizew] * sizeof(int));
       int *new_coeff_inter = (int *) malloc(g_scalingListSizeX[sizeh] * g_scalingListSizeX[sizew] * sizeof(int));
-      calculateScalingListFull(new_coeff_intra, g_scalingListSizeX[sizew], g_scalingListSizeX[sizeh], 16.0, 115.0);
-      calculateScalingListFull(new_coeff_inter, g_scalingListSizeX[sizew], g_scalingListSizeX[sizeh], 16.0, 91.0);
+      calculateScalingListFull(new_coeff_intra, g_scalingListSizeX[sizew], g_scalingListSizeX[sizeh]);
+      calculateScalingListFull(new_coeff_inter, g_scalingListSizeX[sizew], g_scalingListSizeX[sizeh]);
 #endif
       for (uint32_t list = 0; list < SCALING_LIST_NUM; list++) //9
       {
@@ -851,12 +851,12 @@ void Quant::rescale_and_ceil_C(const double *input, int *output, size_t input_si
   }
 }
 
-void Quant::calculateScalingListFull(int *sour, const uint32_t width, const uint32_t height, double min_val, double max_val)
+void Quant::calculateScalingListFull(int *sour, const uint32_t width, const uint32_t height)
 {
   const bool flat = true;
   //double fMaxCyDg = getFMax(ppi, vd);
   const double fMaxCyDg = 64.042633221630325;
-  const double fqMax    = 7.89092;   // d/df H(f) = 0 (wolfram alpha)
+  const double fqMax    = 6.52924;   // d/df H(f) = 0 (wolfram alpha)
 
   uint32_t bins      = width * height;
 
@@ -888,33 +888,24 @@ void Quant::calculateScalingListFull(int *sour, const uint32_t width, const uint
     double min_max = -1;
     for (int i = 0; i < bins; i++)
     {
-      if (fRad[i] > fqMax && (min_max == -1 || fRad[i] < min_max))
+      if (fRad[i] < fqMax )
       {
-        min_max = fRad[i];
-      }
-    }
-    for (int i = 0; i < bins; i++)
-    {
-      if (fRad[i] < min_max)
-      {
-        fRad[i] = min_max;
+        fRad[i] = fqMax;
       }
     }
   }
   
-  double *csfMat = (double *) malloc(bins * sizeof(double));
   for (int i = 0; i < bins; i++)
   {
-    double CSF = 2.6 * (0.0192 + 0.114 * fRad[i]) * exp(-pow(0.114 * fRad[i], 1.1));
-    csfMat[i]  = 1.0 / CSF;
+    double CSF = 2.2 * (0.192 + 0.114 * fRad[i]) * exp(-pow(0.114 * fRad[i], 1.1));
+    sour[i]    = (int) round(16.0 / CSF);
   }
 
   //int *sour = (int *) malloc(bins * sizeof(int));
 
-  Quant::rescale_and_ceil_C(csfMat, sour, bins, min_val, max_val);
+  //Quant::rescale_and_ceil_C(csfMat, sour, bins, min_val, max_val);
 
   free(fRad);
-  free(csfMat);
   //free(sour);
 }
 #endif
