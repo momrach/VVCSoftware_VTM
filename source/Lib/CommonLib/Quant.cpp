@@ -863,18 +863,18 @@ void Quant::calculateScalingListFull(int *sour, const uint32_t width, const uint
   const double PI           = 3.14159265358979323846;
 
   uint32_t bins      = width * height;
-  // M = width
-  // N = height
+  // M = rows = height
+  // N = cols = width
   // r = u
   // c = v
   double *fRad = (double *) malloc(bins * sizeof(double));
 
   for (int r = 0; r < height; r++)
   {
-    double f_u = r / (A * 2 * width);
+    double f_u = r / (A * 2 * height);
     for (int c = 0; c < width; c++)
     {
-      double f_v = c / (A * 2 * height);
+      double f_v = c / (A * 2 * width);
 
       double f_u_v = (PI / (180 * asin(1 / sqrt(1 + pow(vd, 2))))) * sqrt(pow(f_u, 2) + pow(f_v,2));
 
