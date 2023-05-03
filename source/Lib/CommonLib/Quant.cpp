@@ -853,33 +853,39 @@ void Quant::rescale_and_ceil_C(const double *input, int *output, size_t input_si
 
 void Quant::calculateScalingListFull(int *sour, const uint32_t width, const uint32_t height)
 {
-  const bool flat = true;
-  //double fMaxCyDg = getFMax(ppi, vd);
-  const double fMaxCyDg = 64.042633221630325;
-  const double fqMax    = 6.52924;   // d/df H(f) = 0 (wolfram alpha)
+  const bool flat = false;
+
+  const double A         = 0.25; // 100 ppi aprox
+  const int panel_height = 128;  // mm
+  const int vd           = 4 * panel_height; // viewing distance (4 times height)
+  const double fqMax     = 6.52924;   // d/df H(f) = 0 (wolfram alpha)
+  const double s            = 0.7; // Symmetry parameters
+  const double PI           = 3.14159265358979323846;
 
   uint32_t bins      = width * height;
-
-  // Frecuencia lineal máxima para corresponder con la radial
-  double   f_lin_max = fMaxCyDg / sqrt(2);
-
-  // Frecuencias por bin
-  double f_lin_mbin = f_lin_max / height;
-  double f_lin_nbin = f_lin_max / width;
-
-  // El valor de frecuencia asignado a cada bin es el minimo del bin.
-  // Calculamos con ello la matriz de frequencias espaciales para height x width
-
+  // M = width
+  // N = height
+  // r = u
+  // c = v
   double *fRad = (double *) malloc(bins * sizeof(double));
 
   for (int r = 0; r < height; r++)
   {
+    double f_u = r / (A * 2 * width);
     for (int c = 0; c < width; c++)
     {
-      double fr = r * f_lin_mbin;
-      double fc = c * f_lin_nbin;
+      double f_v = c / (A * 2 * height);
 
-      fRad[r * width + c] = sqrt(fr*fr + fc*fc);
+      double f_u_v = (PI / (180 * asin(1 / sqrt(1 + pow(vd, 2))))) * sqrt(pow(f_u, 2) + pow(f_v,2));
+
+      double O_u_v = atan(f_v / f_u);
+      if (isnan(O_u_v)) {
+        O_u_v = atan(0);
+      }
+      double S_u_v = ((1 - s) / 2) * cos(4 * O_u_v) + ((1 + s) / 2);
+
+
+      fRad[r * width + c] = f_u_v / S_u_v;
     }
   }
 
@@ -893,6 +899,10 @@ void Quant::calculateScalingListFull(int *sour, const uint32_t width, const uint
       }
     }
   }
+  else {
+    fRad[0] = fqMax;   // DC always 16
+  }
+  
   
   for (int i = 0; i < bins; i++)
   {
