@@ -631,6 +631,10 @@ bool IntraSearch::estIntraPredLumaQT(CodingUnit &cu, Partitioner &partitioner, c
 #if INTRA_FULL_SEARCH
     numModesForFullRD = numModesAvailable;
 #endif
+#if JAVIMODE
+    numModesAvailable = 2;
+    numModesForFullRD = 1;
+#endif
 
     if (isSecondColorSpace)
     {
@@ -724,6 +728,7 @@ bool IntraSearch::estIntraPredLumaQT(CodingUnit &cu, Partitioner &partitioner, c
               pu.intraDir[0] = modeIdx;
 
               initPredIntraParams(pu, pu.Y(), sps);
+              printf("IntraSearch.cpp - estIntraPredLumaQT - predIntraAng COMPONENT_Y - A\n");fflush(stdout);
               predIntraAng(COMPONENT_Y, piPred, pu);
               // Use the min between SAD and HAD as the cost criterion
               // SAD is scaled by 2 to align with the scaling of HAD
@@ -740,6 +745,7 @@ bool IntraSearch::estIntraPredLumaQT(CodingUnit &cu, Partitioner &partitioner, c
 
               double cost = (double) minSadHad + (double) fracModeBits * sqrtLambdaForFirstPass;
 
+              printf("Coste [%f] {cost = minSadHad + fracModeBits * sqrtLambdaForFirstPass} - A\n", cost);fflush(stdout);
               DTRACE(g_trace_ctx, D_INTRA_COST, "IntraHAD: %u, %llu, %f (%d)\n", minSadHad, fracModeBits, cost, mode);
 
 #if GDR_ENABLED
@@ -818,6 +824,7 @@ bool IntraSearch::estIntraPredLumaQT(CodingUnit &cu, Partitioner &partitioner, c
                   {
                     pu.intraDir[0] = mode;
 
+                    printf("IntraSearch.cpp - estIntraPredLumaQT - predIntraAng COMPONENT_Y - B\n");fflush(stdout);
                     initPredIntraParams(pu, pu.Y(), sps);
                     predIntraAng(COMPONENT_Y, piPred, pu);
 
@@ -838,6 +845,7 @@ bool IntraSearch::estIntraPredLumaQT(CodingUnit &cu, Partitioner &partitioner, c
 
                     double cost = (double) minSadHad + (double) fracModeBits * sqrtLambdaForFirstPass;
 
+                    printf("Coste [%f] {cost = minSadHad + fracModeBits * sqrtLambdaForFirstPass} - B\n", cost);fflush(stdout);
 #if GDR_ENABLED
                     if (isEncodeGdrClean)
                     {
@@ -874,8 +882,13 @@ bool IntraSearch::estIntraPredLumaQT(CodingUnit &cu, Partitioner &partitioner, c
               m_ispCandListHor = rdModeList;
             }
             pu.multiRefIdx    = 1;
+#if JAVIMODE
+            const int numMPMs = 1;
+            unsigned  multiRefMPM[NUM_MOST_PROBABLE_MODES];
+#else
             const int numMPMs = NUM_MOST_PROBABLE_MODES;
             unsigned  multiRefMPM[numMPMs];
+#endif
             PU::getIntraMPMs(pu, multiRefMPM);
             for (int mRefNum = 1; mRefNum < numOfPassesExtendRef; mRefNum++)
             {
@@ -892,6 +905,7 @@ bool IntraSearch::estIntraPredLumaQT(CodingUnit &cu, Partitioner &partitioner, c
                   pu.intraDir[0] = mode;
                   initPredIntraParams(pu, pu.Y(), sps);
 
+                  printf("IntraSearch.cpp - estIntraPredLumaQT - predIntraAng COMPONENT_Y - C\n");fflush(stdout);
                   predIntraAng(COMPONENT_Y, piPred, pu);
 
                   // Use the min between SAD and SATD as the cost criterion
@@ -909,6 +923,7 @@ bool IntraSearch::estIntraPredLumaQT(CodingUnit &cu, Partitioner &partitioner, c
                   uint64_t fracModeBits = xFracModeBitsIntra(pu, mode, CHANNEL_TYPE_LUMA);
 
                   double cost = (double) minSadHad + (double) fracModeBits * sqrtLambdaForFirstPass;
+                  printf("Coste [%f] {cost = minSadHad + fracModeBits * sqrtLambdaForFirstPass} - C\n", cost);fflush(stdout);
 #if GDR_ENABLED
                   if (isEncodeGdrClean)
                   {
@@ -1545,10 +1560,17 @@ void IntraSearch::estIntraPredChromaQT( CodingUnit &cu, Partitioner &partitioner
     //----- init mode list ----
     {
       int32_t  uiMinMode = 0;
+#if JAVIMODE
+      int32_t  uiMaxMode = 3;
+      //----- check chroma modes -----
+      uint32_t chromaCandModes[ 3 ];
+      PU::getIntraChromaCandModes( pu, chromaCandModes );
+#else
       int32_t  uiMaxMode = NUM_CHROMA_MODE;
       //----- check chroma modes -----
       uint32_t chromaCandModes[ NUM_CHROMA_MODE ];
       PU::getIntraChromaCandModes( pu, chromaCandModes );
+#endif
 
       // create a temporary CS
       CodingStructure &saveCS = *m_pSaveCS[0];
@@ -1661,6 +1683,7 @@ void IntraSearch::estIntraPredChromaQT( CodingUnit &cu, Partitioner &partitioner
         else
         {
           initPredIntraParams(pu, pu.Cb(), *pu.cs->sps);
+          printf("IntraSearch.cpp - estIntraPredChromaQT - predIntraAng COMPONENT_Cb\n");fflush(stdout);
           predIntraAng(COMPONENT_Cb, predCb, pu);
         }
         sadCb = distParamSad.distFunc(distParamSad) * 2;
@@ -1680,6 +1703,7 @@ void IntraSearch::estIntraPredChromaQT( CodingUnit &cu, Partitioner &partitioner
         else
         {
           initPredIntraParams(pu, pu.Cr(), *pu.cs->sps);
+          printf("IntraSearch.cpp - estIntraPredChromaQT - predIntraAng COMPONENT_Cr\n");fflush(stdout);
           predIntraAng(COMPONENT_Cr, predCr, pu);
         }
         sadCr = distParamSad.distFunc(distParamSad) * 2;
@@ -1762,6 +1786,7 @@ void IntraSearch::estIntraPredChromaQT( CodingUnit &cu, Partitioner &partitioner
         uint64_t fracBits   = xGetIntraFracBitsQT( cs, partitioner, false, true, -1, ispType );
         Distortion dist       = cs.dist;
         double     dCost      = m_pcRdCost->calcRdCost(fracBits, dist - baseDist);
+        printf("IntraSearch.cpp - estIntraPredChromaQT - xGetIntraFracBitsQT - chroma=true\nCoste [%f] {calcRdCost}\n", dCost);fflush(stdout);
 
         //----- compare -----
 #if GDR_ENABLED
@@ -3342,6 +3367,7 @@ void IntraSearch::xIntraCodingTUBlock(TransformUnit &tu, const ComponentID &comp
   CHECK( tu.jointCbCr && compID == COMPONENT_Cr, "wrong combination of compID and jointCbCr" );
   bool jointCbCr = tu.jointCbCr && compID == COMPONENT_Cb;
 
+#if !JAVIMODE
   if (compID == COMPONENT_Y)
   {
     PelBuf sharedPredTS( m_pSharedPredTransformSkip[compID], area );
@@ -3390,11 +3416,13 @@ void IntraSearch::xIntraCodingTUBlock(TransformUnit &tu, const ComponentID &comp
             if (firstTBInPredReg)
             {
               PelBuf piPredReg = cs.getPredBuf(areaPredReg);
+              printf("IntraSearch.cpp - xIntraCodingTUBlock - predIntraAng comp[%d] - A\n",compID);fflush(stdout);
               predIntraAng(compID, piPredReg, pu);
             }
           }
           else
           {
+            printf("IntraSearch.cpp - xIntraCodingTUBlock - predIntraAng comp[%d] - B\n",compID);fflush(stdout);
             predIntraAng(compID, piPred, pu);
           }
         }
@@ -3413,6 +3441,7 @@ void IntraSearch::xIntraCodingTUBlock(TransformUnit &tu, const ComponentID &comp
     }
   }
 
+#endif
 
   DTRACE( g_trace_ctx, D_PRED, "@(%4d,%4d) [%2dx%2d] IMode=%d\n", tu.lx(), tu.ly(), tu.lwidth(), tu.lheight(), uiChFinalMode );
   //DTRACE_PEL_BUF( D_PRED, piPred, tu, tu.cu->predMode, COMPONENT_Y );
@@ -3423,6 +3452,7 @@ void IntraSearch::xIntraCodingTUBlock(TransformUnit &tu, const ComponentID &comp
   {
     //===== get residual signal =====
     piResi.copyFrom( piOrg  );
+#if !JAVIMODE
     if (slice.getLmcsEnabledFlag() && m_pcReshape->getCTUFlag() && compID == COMPONENT_Y)
     {
       CompArea      tmpArea(COMPONENT_Y, area.chromaFormat, Position(0, 0), area.size());
@@ -3435,6 +3465,7 @@ void IntraSearch::xIntraCodingTUBlock(TransformUnit &tu, const ComponentID &comp
     {
       piResi.subtract( piPred );
     }
+#endif
   }
 
   //===== transform and quantization =====
@@ -3595,6 +3626,13 @@ void IntraSearch::xIntraCodingTUBlock(TransformUnit &tu, const ComponentID &comp
     }
   }
 
+#if JAVIMODE
+  piReco.copyFrom(piResi);
+  if (!(slice.getLmcsEnabledFlag() && m_pcReshape->getCTUFlag() && compID == COMPONENT_Y) && jointCbCr)
+  {
+    crReco.reconstruct(crPred, crResi, cs.slice->clpRng( COMPONENT_Cr ));
+  }
+#else 
   if (slice.getLmcsEnabledFlag() && m_pcReshape->getCTUFlag() && compID == COMPONENT_Y)
   {
     CompArea      tmpArea(COMPONENT_Y, area.chromaFormat, Position(0,0), area.size());
@@ -3611,6 +3649,7 @@ void IntraSearch::xIntraCodingTUBlock(TransformUnit &tu, const ComponentID &comp
     }
   }
 
+#endif
 
   //===== update distortion =====
 #if WCG_EXT
@@ -4206,6 +4245,7 @@ bool IntraSearch::xRecurIntraCodingLumaQT( CodingStructure &cs, Partitioner &par
           singleCostTmp = m_pcRdCost->calcRdCost(singleTmpFracBits, singleDistTmpLuma);
         }
       }
+      printf("IntraSearch.cpp - xRecurIntraCodingLumaQT\nCoste [%f] {calcRdCost}\n",singleCostTmp);fflush(stdout);
 
 
       if (singleCostTmp < dSingleCost)
@@ -4361,6 +4401,7 @@ bool IntraSearch::xRecurIntraCodingLumaQT( CodingStructure &cs, Partitioner &par
       cs.picture->getRecoBuf(currArea.Y()).copyFrom(cs.getRecoBuf(currArea.Y()));
       cs.picture->getPredBuf(currArea.Y()).copyFrom(cs.getPredBuf(currArea.Y()));
       cs.cost = m_pcRdCost->calcRdCost(cs.fracBits, cs.dist);
+      printf("IntraSearch.cpp - xRecurIntraCodingLumaQT\nCoste [%f] {calcRdCost}\n", cs.cost);fflush(stdout);
       retVal = true;
     }
   }
@@ -4433,10 +4474,12 @@ bool IntraSearch::xRecurIntraCodingACTQT(CodingStructure &cs, Partitioner &parti
       if (PU::isMIP(pu, chType))
       {
         initIntraMip(pu, area);
+        printf("IntraSearch.cpp - xRecurIntraCodingACTQT - predIntraAng comp[%d] - A\n",compID);fflush(stdout);
         predIntraMip(compID, piPred, pu);
       }
       else
       {
+        printf("IntraSearch.cpp - xRecurIntraCodingACTQT - predIntraAng comp[%d] - B\n",compID);fflush(stdout);
         predIntraAng(compID, piPred, pu);
       }
 
@@ -5245,7 +5288,9 @@ ChromaCbfs IntraSearch::xRecurIntraChromaCodingQT( CodingStructure &cs, Partitio
     }
     else
     {
+      printf("IntraSearch.cpp - xRecurChromaCodingQT - predIntraAng - COMPONENT_Cb\n");fflush(stdout);
       predIntraAng( COMPONENT_Cb, piPredCb, pu);
+      printf("IntraSearch.cpp - xRecurChromaCodingQT - predIntraAng - COMPONENT_Cr\n");fflush(stdout);
       predIntraAng( COMPONENT_Cr, piPredCr, pu);
     }
 
@@ -5400,6 +5445,7 @@ ChromaCbfs IntraSearch::xRecurIntraChromaCodingQT( CodingStructure &cs, Partitio
           uint64_t fracBitsTmp = xGetIntraFracBitsQTChroma(currTU, compID);
           singleCostTmp        = m_pcRdCost->calcRdCost(fracBitsTmp, singleDistCTmp);
         }
+        printf("IntraSearch.cpp - xRecurIntraChromaCodingQT - xGetIntraFracBitsQTChroma compID[%d]\nCoste [%f] {calcRdCost}\n", compID, singleCostTmp);fflush(stdout);
 
         if (singleCostTmp < dSingleCost)
         {
@@ -5538,6 +5584,7 @@ ChromaCbfs IntraSearch::xRecurIntraChromaCodingQT( CodingStructure &cs, Partitio
           {
             uint64_t bits = xGetIntraFracBitsQTChroma(currTU, COMPONENT_Cb);
             costTmp       = m_pcRdCost->calcRdCost(bits, distTmp);
+            printf("IntraSearch.cpp - xRecurIntraChromaCodingQT - xGetIntraFracBitsQTChroma - COMPONENT_Cb\nCoste [%f] {calcRdCost}\n",costTmp);fflush(stdout);
             if (!currTU.mtsIdx[codeCompId])
             {
               cbfDCT2 = true;

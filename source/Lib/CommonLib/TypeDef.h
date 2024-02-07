@@ -122,6 +122,10 @@ typedef std::pair<int, int>  TrCost;
 #define ENABLE_TRACING                                    1 // DISABLE by default (enable only when debugging, requires 15% run-time in decoding) -- see documentation in 'doc/DTrace for NextSoftware.pdf'
 #endif
 
+// JAVI ------------------------------
+#define JAVIMODE                                          1 // Habilita las modificaciones del codigo hechas por Javi
+// END -------------------------------
+
 #if ENABLE_TRACING
 #define K0149_BLOCK_STATISTICS                            1 // enables block statistics, which can be analysed with YUView (https://github.com/IENT/YUView)
 #if K0149_BLOCK_STATISTICS

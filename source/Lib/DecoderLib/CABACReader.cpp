@@ -1513,10 +1513,18 @@ void CABACReader::intra_chroma_pred_mode(PredictionUnit& pu)
 
   unsigned candId = m_BinDecoder.decodeBinsEP(2);
 
+#if JAVIMODE
+  unsigned chromaCandModes[3];
+#else
   unsigned chromaCandModes[NUM_CHROMA_MODE];
+#endif
   PU::getIntraChromaCandModes(pu, chromaCandModes);
 
+#if JAVIMODE
+  CHECK(candId >= 3, "Chroma prediction mode index out of bounds");
+#else
   CHECK(candId >= NUM_CHROMA_MODE, "Chroma prediction mode index out of bounds");
+#endif
   CHECK(PU::isLMCMode(chromaCandModes[candId]), "The intra dir cannot be LM_CHROMA for this path");
   CHECK(chromaCandModes[candId] == DM_CHROMA_IDX, "The intra dir cannot be DM_CHROMA for this path");
 

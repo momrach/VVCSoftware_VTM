@@ -303,6 +303,7 @@ void EncCu::compressCtu( CodingStructure& cs, const UnitArea& area, const unsign
   tempCS->baseQP       = bestCS->baseQP       = currQP[CH_L];
   tempCS->prevQP[CH_L] = bestCS->prevQP[CH_L] = prevQP[CH_L];
 
+  printf("A - xCompressCU [%d,%d]\n", tempCS->area[0].width, tempCS->area[0].height);fflush(stdout);
   xCompressCU(tempCS, bestCS, partitioner);
   cs.slice->m_mapPltCost[0].clear();
   cs.slice->m_mapPltCost[1].clear();
@@ -756,6 +757,7 @@ void EncCu::xCompressCU( CodingStructure*& tempCS, CodingStructure*& bestCS, Par
     {
       if (currTestMode.qp >= 0)
       {
+        printf("EncCU.cpp - xCompressCU -> updateLambda(currTestMode.qp = %d) ", currTestMode.qp);fflush(stdout);
         updateLambda (&slice, currTestMode.qp,
  #if WCG_EXT && ER_CHROMA_QP_WCG_PPS
                       m_pcEncCfg->getWCGChromaQPControl().isEnabled(),
@@ -859,6 +861,7 @@ void EncCu::xCompressCU( CodingStructure*& tempCS, CodingStructure*& bestCS, Par
       }
       else
       {
+        printf("EncCu.cpp - xCompressCU -> xCheckRDCostIntra\n");fflush(stdout);
         xCheckRDCostIntra(tempCS, bestCS, partitioner, currTestMode, false);
       }
       splitRdCostBest[CTU_LEVEL] = bestCS->cost;
@@ -1082,6 +1085,7 @@ void EncCu::updateLambda(Slice *slice, const int dQP,
   const double oldLambda = m_pcSliceEncoder->calculateLambda(slice, m_pcSliceEncoder->getGopId(), oldQP, oldQP, qp);
 #endif
   const double newLambda = oldLambda * pow (2.0, ((double)dQP - oldQP) / 3.0);
+  printf("Lambda = %f\n", newLambda);fflush(stdout);
 #if RDOQ_CHROMA_LAMBDA
   const double lambdaArray[MAX_NUM_COMPONENT] = {newLambda / m_pcRdCost->getDistortionWeight (COMPONENT_Y),
                                                  newLambda / m_pcRdCost->getDistortionWeight (COMPONENT_Cb),
@@ -1164,6 +1168,7 @@ void EncCu::xCheckModeSplit(CodingStructure *&tempCS, CodingStructure *&bestCS, 
   {
     const double factor = ( tempCS->currQP[partitioner.chType] > 30 ? 1.1 : 1.075 );
     costTemp = m_pcRdCost->calcRdCost( uint64_t( m_CABACEstimator->getEstFracBits() + ( ( bestCS->fracBits ) / factor ) ), Distortion( bestCS->dist / factor ) ) + bestCS->costDbOffset / factor;
+    printf("EncCU.cpp - xCheckModeSplit\nCoste [%f] {calcRdCost}\n", costTemp);fflush(stdout);
   }
   tempCS->useDbCost = m_pcEncCfg->getUseEncDbOpt();
   if( !tempCS->useDbCost )
@@ -1248,6 +1253,7 @@ void EncCu::xCheckModeSplit(CodingStructure *&tempCS, CodingStructure *&bestCS, 
       tempSubCS->bestParent = bestSubCS->bestParent = bestCS;
       double newMaxCostAllowed = isLuma(partitioner.chType) ? std::min(encTestMode.maxCostAllowed, bestCS->cost - m_pcRdCost->calcRdCost(tempCS->fracBits, tempCS->dist)) : MAX_DOUBLE;
       newMaxCostAllowed = std::max(0.0, newMaxCostAllowed);
+      printf("B - xCompressCU [%d,%d]\n", tempSubCS->area[0].width, tempSubCS->area[0].height);fflush(stdout);
       xCompressCU(tempSubCS, bestSubCS, partitioner, newMaxCostAllowed);
       tempSubCS->bestParent = bestSubCS->bestParent = nullptr;
 
@@ -1669,6 +1675,7 @@ bool EncCu::xCheckRDCostIntra(CodingStructure *&tempCS, CodingStructure *&bestCS
             if( !partitioner.isSepTree( *tempCS ) )
             {
               tempCS->lumaCost = m_pcRdCost->calcRdCost( tempCS->fracBits, tempCS->dist );
+              printf("EncCu.cpp - xCheckRDCostIntra\nCoste [%f] {calcRdCost}\n", tempCS->lumaCost);fflush(stdout);
               if( useIntraSubPartitions )
               {
                 //the difference between the best cost so far and the current luma cost is stored to avoid testing the Cr component if the cost of luma + Cb is larger than the best cost
@@ -1746,6 +1753,7 @@ bool EncCu::xCheckRDCostIntra(CodingStructure *&tempCS, CodingStructure *&bestCS
           tempCS->fracBits = m_CABACEstimator->getEstFracBits();
           tempCS->cost     = m_pcRdCost->calcRdCost(tempCS->fracBits, tempCS->dist);
 
+          printf("EncCu.cpp - xCheckRDCostIntra\nCoste [%f] {calcRdCost}\n", tempCS->cost);fflush(stdout);
 
           double tmpCostWithoutSplitFlags = tempCS->cost;
           xEncodeDontSplit( *tempCS, partitioner );
@@ -2057,6 +2065,7 @@ void EncCu::xCheckDQP( CodingStructure& cs, Partitioner& partitioner, bool bKeep
 
     cs.fracBits += m_CABACEstimator->getEstFracBits(); // dQP bits
     cs.cost      = m_pcRdCost->calcRdCost(cs.fracBits, cs.dist);
+    printf("EncCu.cpp - xCheckDQP\nCoste [%f] {calcRdCost}\n", cs.cost);fflush(stdout);
 
     if (!bKeepCtx)
     {
@@ -2473,6 +2482,7 @@ void EncCu::xCheckRDCostMerge2Nx2N( CodingStructure *&tempCS, CodingStructure *&
           if (mergeCnt == 0)
           {
             m_pcIntraSearch->initIntraPatternChType(*pu.cu, pu.Y());
+            printf("EncCU.cpp - xCheckRDCostMerge2Nx2N - predIntraAng COMPONENT_Y\n");fflush(stdout);
             m_pcIntraSearch->predIntraAng(COMPONENT_Y, pu.cs->getPredBuf(pu).Y(), pu);
             m_pcIntraSearch->switchBuffer(pu, COMPONENT_Y, pu.cs->getPredBuf(pu).Y(), m_pcIntraSearch->getPredictorPtr2(COMPONENT_Y, intraCnt));
           }
@@ -2650,10 +2660,12 @@ void EncCu::xCheckRDCostMerge2Nx2N( CodingStructure *&tempCS, CodingStructure *&
             }
             uint32_t bufIdx = 0;
             m_pcIntraSearch->initIntraPatternChType(*pu.cu, pu.Cb());
+            printf("EncCU.cpp - xCheckRDCostMerge2Nx2N - predIntraAng COMPONENT_Cb\n");fflush(stdout);
             m_pcIntraSearch->predIntraAng(COMPONENT_Cb, pu.cs->getPredBuf(pu).Cb(), pu);
             m_pcIntraSearch->switchBuffer(pu, COMPONENT_Cb, pu.cs->getPredBuf(pu).Cb(), m_pcIntraSearch->getPredictorPtr2(COMPONENT_Cb, bufIdx));
 
             m_pcIntraSearch->initIntraPatternChType(*pu.cu, pu.Cr());
+            printf("EncCU.cpp - xCheckRDCostMerge2Nx2N - predIntraAng COMPONENT_Cr\n");fflush(stdout);
             m_pcIntraSearch->predIntraAng(COMPONENT_Cr, pu.cs->getPredBuf(pu).Cr(), pu);
             m_pcIntraSearch->switchBuffer(pu, COMPONENT_Cr, pu.cs->getPredBuf(pu).Cr(), m_pcIntraSearch->getPredictorPtr2(COMPONENT_Cr, bufIdx));
           }
@@ -5189,6 +5201,7 @@ void EncCu::xEncodeDontSplit( CodingStructure &cs, Partitioner &partitioner )
 
   cs.fracBits += m_CABACEstimator->getEstFracBits(); // split bits
   cs.cost      = m_pcRdCost->calcRdCost( cs.fracBits, cs.dist );
+  printf("EncCu.cpp - xEncodeDontSplit\nCoste [%f] {calcRdCost}\n", cs.cost);fflush(stdout);
 }
 
 #if REUSE_CU_RESULTS

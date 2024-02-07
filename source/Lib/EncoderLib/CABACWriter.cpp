@@ -1268,11 +1268,19 @@ void CABACWriter::intra_chroma_pred_mode(const PredictionUnit& pu)
   }
 
   // chroma candidate index
+#if JAVIMODE
+  unsigned chromaCandModes[3];
+#else
   unsigned chromaCandModes[NUM_CHROMA_MODE];
+#endif
   PU::getIntraChromaCandModes(pu, chromaCandModes);
 
   int candId = 0;
+#if JAVIMODE
+  for (; candId < 3; candId++)
+#else
   for (; candId < NUM_CHROMA_MODE; candId++)
+#endif
   {
     if (intraDir == chromaCandModes[candId])
     {
@@ -1280,7 +1288,11 @@ void CABACWriter::intra_chroma_pred_mode(const PredictionUnit& pu)
     }
   }
 
+#if JAVIMODE
   CHECK(candId >= NUM_CHROMA_MODE, "Chroma prediction mode index out of bounds");
+#else
+  CHECK(candId >= 3, "Chroma prediction mode index out of bounds");
+#endif
   CHECK(chromaCandModes[candId] == DM_CHROMA_IDX, "The intra dir cannot be DM_CHROMA for this path");
   {
     m_BinEncoder.encodeBinsEP(candId, 2);

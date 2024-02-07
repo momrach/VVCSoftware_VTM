@@ -733,6 +733,11 @@ uint32_t PU::getIntraDirLuma( const PredictionUnit &pu )
 
 void PU::getIntraChromaCandModes( const PredictionUnit &pu, unsigned modeList[NUM_CHROMA_MODE] )
 {
+#if JAVIMODE
+  modeList[0] = PLANAR_IDX;
+  modeList[1] = DC_IDX;
+  modeList[2] = DM_CHROMA_IDX;
+#else
   modeList[0] = PLANAR_IDX;
   modeList[1] = VER_IDX;
   modeList[2] = HOR_IDX;
@@ -757,6 +762,7 @@ void PU::getIntraChromaCandModes( const PredictionUnit &pu, unsigned modeList[NU
       break;
     }
   }
+#endif
 }
 
 bool PU::isLMCMode(unsigned mode)
