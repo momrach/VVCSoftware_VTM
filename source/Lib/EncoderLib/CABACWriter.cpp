@@ -1289,9 +1289,9 @@ void CABACWriter::intra_chroma_pred_mode(const PredictionUnit& pu)
   }
 
 #if JAVIMODE
-  CHECK(candId >= NUM_CHROMA_MODE, "Chroma prediction mode index out of bounds");
-#else
   CHECK(candId >= 3, "Chroma prediction mode index out of bounds");
+#else
+  CHECK(candId >= NUM_CHROMA_MODE, "Chroma prediction mode index out of bounds");
 #endif
   CHECK(chromaCandModes[candId] == DM_CHROMA_IDX, "The intra dir cannot be DM_CHROMA for this path");
   {

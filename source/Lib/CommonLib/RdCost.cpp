@@ -76,6 +76,14 @@ double RdCost::calcRdCost( uint64_t fracBits, Distortion distortion )
 #endif
 }
 
+#if JAVIMODE
+double RdCost::calcRdCostJavi( uint64_t fracBits, Distortion distortion )
+{
+  CHECK(m_costMode == COST_STANDARD_LOSSY, "La codificación debe ser con pérdidas (COST_STANDARD_LOSSY)");
+  return m_DistScale * double( distortion ) + double( fracBits );
+}
+#endif
+
 void RdCost::setLambda( double dLambda, const BitDepths &bitDepths )
 {
   m_dLambda             = dLambda;

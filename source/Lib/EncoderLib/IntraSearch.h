@@ -49,6 +49,10 @@
 #include "CommonLib/RdCost.h"
 #include "EncReshape.h"
 
+#if JAVIMODE
+#include <fstream>
+#endif
+
 //! \ingroup EncoderLib
 //! \{
 
@@ -189,6 +193,51 @@ private:
   uint32_t cnt[MAX_NUM_COMPONENT+1];
   int shift[3], lastCnt[3], data[3], sumData[3];
 };
+#if JAVIMODE
+class GuardadorCSV {
+private:
+    std::ofstream archivoCSV;
+
+public:
+    GuardadorCSV(const std::string& nombreArchivo) {
+        // Abre el archivo en modo de escritura, si no existe lo crea
+        archivoCSV.open(nombreArchivo, std::ofstream::out | std::ofstream::app);
+
+        // Verifica si el archivo está abierto
+        if (!archivoCSV.is_open()) {
+            std::cerr << "Error al abrir el archivo: " << nombreArchivo << std::endl;
+            // Manejo de error, podría lanzar una excepción o terminar el programa
+        }
+    }
+
+    ~GuardadorCSV() {
+        // Cierra el archivo si aún está abierto
+        if (archivoCSV.is_open()) {
+            archivoCSV.close();
+        }
+    }
+
+    void escribirBloque(const std::vector<uint64_t>& pixelesBloque, uint64_t ancho, uint64_t alto, int8_t qp, uint64_t bitsProfundidad, double coste) {
+        // Asegura que el archivo esté abierto
+        if (!archivoCSV.is_open()) {
+            std::cerr << "Archivo no está abierto para escritura." << std::endl;
+            return;
+        }
+
+        // Escribe los píxeles del bloque
+        for (size_t i = 0; i < pixelesBloque.size(); ++i) {
+            archivoCSV << pixelesBloque[i];
+            if (i < pixelesBloque.size() - 1) {
+                archivoCSV << ",";
+            }
+        }
+
+        // Escribe el resto de la información
+        archivoCSV << "," << ancho << "," << alto << "," << qp << "," << bitsProfundidad << "," << coste << "\n";
+    }
+};
+#endif
+
 /// encoder search class
 class IntraSearch : public IntraPrediction
 {
@@ -343,6 +392,28 @@ private:
       splitIsFinished[verSplit] = (numTotalParts[verSplit] == 0);
     }
   };
+#if JAVIMODE
+  struct Resultado
+  {
+    Distortion DistLuma;
+    uint64_t   Bits;
+    double     Cost;
+    int8_t     QP_base;
+    int8_t     QP;
+  };
+  struct binData
+  {
+    int        width;
+    int        height;
+    int        bitdepth;
+    int8_t     qp_base;
+    int8_t     qp;
+    uint64_t   bits;
+    uint64_t   dist;
+    double     cost;
+    // No incluimos los pixeles aquí ya que su tamaño varía. Los manejaremos por separado.
+  };
+#endif
 
   static_vector<ModeInfo, FAST_UDI_MAX_RDMODE_NUM> m_ispCandListHor, m_ispCandListVer;
   static_vector<ModeInfoWithCost, FAST_UDI_MAX_RDMODE_NUM> m_regIntraRDListWithCosts;
@@ -466,6 +537,11 @@ protected:
   void xIntraCodingTUBlock(TransformUnit &tu, const ComponentID &compID, Distortion &dist,
                            const int &default0Save1Load2 = 0, uint32_t *numSig = nullptr,
                            std::vector<TrMode> *trModes = nullptr, const bool loadTr = false);
+  #if JAVIMODE
+  void xIntraCodingTUBlockJavi(TransformUnit &tu, const ComponentID &compID, Distortion &dist,
+                           const int &default0Save1Load2 = 0, uint32_t *numSig = nullptr,
+                           std::vector<TrMode> *trModes = nullptr, const bool loadTr = false);
+  #endif
   void xIntraCodingACTTUBlock(TransformUnit &tu, const ComponentID &compID, Distortion &dist,
                               std::vector<TrMode> *trModes = nullptr, const bool loadTr = false);
 
@@ -491,6 +567,10 @@ protected:
   void xFindAlreadyTestedNearbyIntraModes ( int currentLfnstIdx, int currentIntraMode, int* refLfnstIdx, int* leftIntraMode, int* rightIntraMode, ISPType ispOption, int windowSize );
   bool updateISPStatusFromRelCU           ( double bestNonISPCostCurrCu, ModeInfo bestNonISPModeCurrCu, int& bestISPModeInRelCU );
   void xFinishISPModes                    ( );
+#if JAVIMODE
+  void saveInformationCSV (std::string fileName, PelBuf orig, int8_t qp_base, int8_t qp, int bitdepth, uint64_t bits, Distortion dist, double cost);
+  void saveInformationBinary (std::string fileName, PelBuf orig, int8_t qp_base, int8_t qp, int bitdepth, uint64_t bits, Distortion dist, double cost);
+#endif
 };// END CLASS DEFINITION EncSearch
 
 //! \}

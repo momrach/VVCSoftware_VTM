@@ -232,7 +232,6 @@ void IntraPrediction::predIntraAng( const ComponentID compId, PelBuf &piPred, co
   const CPelBuf & srcBuf = CPelBuf(getPredictorPtr(compID), srcStride, srcHStride);
   const ClpRng& clpRng(pu.cu->cs->slice->clpRng(compID));
 
-  printf("dirMode[%d]\n", dirMode);fflush(stdout);
   switch (dirMode)
   {
     case(PLANAR_IDX): xPredIntraPlanar(srcBuf, piPred); break;

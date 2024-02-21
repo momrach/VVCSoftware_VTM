@@ -151,6 +151,10 @@ public:
   double        calcRdCost            ( uint64_t fracBits, Distortion distortion );
 #endif
 
+#if JAVIMODE
+  double        calcRdCostJavi        ( uint64_t fracBits, Distortion distortion );
+#endif
+
   void          setDistortionWeight   ( const ComponentID compID, const double distortionWeight ) { m_distortionWeight[compID] = distortionWeight; }
   void          setLambda             ( double dLambda, const BitDepths &bitDepths );
 
@@ -159,6 +163,9 @@ public:
                                       { return unadj ? m_dLambda_unadjusted : m_dLambda; }
 #else
   double        getLambda()           { return m_dLambda; }
+#endif
+#if JAVIMODE
+  double        getDistScale()        { return m_DistScale; }
 #endif
   double        getChromaWeight()     { return ((m_distortionWeight[COMPONENT_Cb] + m_distortionWeight[COMPONENT_Cr]) / 2.0); }
 #if RDOQ_CHROMA_LAMBDA
