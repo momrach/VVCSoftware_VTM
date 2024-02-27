@@ -19,3 +19,4 @@ deploy
 /cfg/*.266
 /cfg/*.vtmbmsstats
 /cfg/*.txt
+/cfg/*.csv

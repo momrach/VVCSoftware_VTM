@@ -50,6 +50,10 @@
 static const uint32_t settingNameWidth = 66;
 static const uint32_t settingHelpWidth = 84;
 static const uint32_t settingValueWidth = 3;
+#if JAVIMODE
+string nombreFichero; // Global variables for CSV saving purposes
+ofstream CSVfile;
+#endif
 // --------------------------------------------------------------------------------------------------------------------- //
 
 //macro value printing function
@@ -214,6 +218,15 @@ int main(int argc, char* argv[])
   printMacroSettings();
 #endif
 
+#if JAVIMODE
+  // Abre el archivo CSV al inicio
+  CSVfile.open(nombreFichero, std::ofstream::out | std::ofstream::app);
+  if (!CSVfile.is_open())
+  {
+    std::cerr << "Error al abrir el archivo CSV.\n";
+    return 1;   // Finaliza con error si no se puede abrir el archivo
+  }
+#endif
   // starting time
   auto startTime  = std::chrono::steady_clock::now();
   std::time_t startTime2 = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
@@ -297,6 +310,10 @@ int main(int argc, char* argv[])
   auto encTime = std::chrono::duration_cast<std::chrono::milliseconds>( endTime - startTime).count();
 #endif
 
+#if JAVIMODE
+  // Cerramos el archivo CSV
+  CSVfile.close();
+#endif
   for( auto & encApp : pcEncApp )
   {
     encApp->destroyLib();

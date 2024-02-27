@@ -57,6 +57,7 @@
 using namespace std;
 namespace po = df::program_options_lite;
 
+extern string nombreFichero;
 enum ExtendedProfileName   // this is used for determining profile strings, where multiple profiles map to a single
                            // profile idc with various constraint flag combinations
 {
@@ -2001,6 +2002,14 @@ bool EncAppCfg::parseCfg( int argc, char* argv[] )
   }
   m_inputFileName   = inputPathPrefix + m_inputFileName;
 
+#if JAVIMODE
+  nombreFichero   = m_inputFileName;
+  size_t pos = nombreFichero.rfind(".yuv");
+  if (pos != std::string::npos) {
+    nombreFichero = nombreFichero.substr(0, pos);
+  }
+  nombreFichero += "_QP" + std::to_string(m_iQP) + ".csv";
+#endif
   if (m_firstValidFrame < 0)
   {
     m_firstValidFrame = m_FrameSkip;

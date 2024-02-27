@@ -52,6 +52,9 @@
  //! \ingroup EncoderLib
  //! \{
 #define PLTCtx(c) SubCtx( Ctx::Palette, c )
+#if JAVIMODE
+extern std::ofstream CSVfile;
+#endif
 IntraSearch::IntraSearch()
   : m_pSplitCS      (nullptr)
   , m_pFullCS       (nullptr)
@@ -3735,7 +3738,6 @@ void IntraSearch::xIntraCodingTUBlockJavi(TransformUnit &tu, const ComponentID &
 
   iQPAdapt = int(floor(3.0 * log(1.0 / W_k) / log(2.0) + 0.5));
 
-  printf("default dist[%d]\tweightedDist[%.3f]\n", (int)dist, W_k);fflush(stdout);
   dist = (Distortion)((double)dist * W_k);
 }
 #endif
@@ -4308,12 +4310,7 @@ bool IntraSearch::xRecurIntraCodingLumaQT( CodingStructure &cs, Partitioner &par
                 uint32_t pictureHeight = (*((Size*)&(*((Area*)&(*((UnitArea*)&cs.picture[0]))[0])))).height;
                 double   a_pic         = sqrt(16.0 * sqrt((3840.0 * 2160.0) / double(pictureWidth * pictureHeight)) * double(1 << (2 * bitDepth - 10)));
 
-                std::string CSVfileName = "test.csv";
-                saveInformationCSV(CSVfileName, orig, it->QP_base, it->QP, iQPAdapt, bitDepth, pictureWidth, pictureHeight, a_pic, it->Bits, it->DistLuma, it->Cost);
-                /*
-                std::string BinfileName = "test.bin";
-                saveInformationBinary(BinfileName, orig, it->QP_base, it->QP, bitDepth, it->Bits, it->DistLuma, it->Cost);
-                */
+                saveInformationCSV(orig, it->QP_base, it->QP, iQPAdapt, bitDepth, pictureWidth, pictureHeight, a_pic, it->Bits, it->DistLuma, it->Cost);
             } else {
                 std::cout << "JAVI: No se encontraron resultados." << std::endl;
             }
@@ -6547,38 +6544,21 @@ void IntraSearch::xFinishISPModes()
 }
 
 #if JAVIMODE
-void IntraSearch::saveInformationCSV(std::string fileName, PelBuf orig, int8_t qp_base, int8_t qp, int qpa, int bitdepth, uint32_t imagewidth, uint32_t imageheight, double a_pic, uint64_t bits, Distortion dist, double cost)
+void IntraSearch::saveInformationCSV(PelBuf orig, int8_t qp_base, int8_t qp, int qpa, int bitdepth, uint32_t imagewidth, uint32_t imageheight, double a_pic, uint64_t bits, Distortion dist, double cost)
 {
   char          sep = ';'; // CSV separator
-  std::ofstream CSVfile;
-  // Abre el archivo en modo de escritura, si no existe lo crea
-  CSVfile.open(fileName, std::ofstream::out | std::ofstream::app);
-
-  // Verifica si el archivo está abierto
-  if (!CSVfile.is_open())
-  {
-    std::cerr << "JAVI: Error al abrir el archivo: " << fileName << std::endl;
-    return;
-  }
 
   const int width = orig.width; // block width
   const int height = orig.height; // block height
-  //const int stride = orig.stride;
-
-  // Escribe los encabezados si el archivo está vacío (opcional, depende de tu necesidad)
-  //CSVfile << "width,heigh,bitdepth,qp_default,qp,bits,dist,cost,pixels\n";
 
   std::ostringstream formattedA_pic;
   formattedA_pic.precision(6);            // Set the number of digits after the decimal point to 6
   formattedA_pic << std::fixed << a_pic;  // Apply fixed-point notation and insert the cost
 
   // Escribe la información inicial
-  //CSVfile << width << sep << height << sep << bitdepth << sep << static_cast<int>(qp_base) << sep << static_cast<int>(qp) << sep << qpa << sep << bits << sep << dist << sep << formattedCost.str() << sep;
   CSVfile << width << sep << height << sep << bitdepth << sep << imagewidth << sep << imageheight << sep << formattedA_pic.str() << sep << static_cast<int>(qp_base) << sep << static_cast<int>(qp) << sep << qpa << sep;
 
   // Escribe el valor de los pixeles
-  // 
-  //CSVfile << "\""; // Abre comillas
   for (int row = 0; row < height; row++) {
     for (int col = 0; col < width; col++) {
       // Accede al píxel actual
@@ -6594,56 +6574,6 @@ void IntraSearch::saveInformationCSV(std::string fileName, PelBuf orig, int8_t q
     //orig.buf += stride;
   }
 
-  //CSVfile << "\"\n"; // Cierra comillas
   CSVfile << "\n";
-
-  // Cierra el archivo
-  CSVfile.close();
 }
-/*
-void IntraSearch::saveInformationBinary(std::string fileName, PelBuf orig, int8_t qp_base, int8_t qp, int bitdepth, uint64_t bits, Distortion dist, double cost)
-{
-  // Abre el archivo en modo de escritura, si no existe lo crea
-  std::ofstream binaryFile(fileName, std::ios::binary | std::ios::app);
-  
-  // Verifica si el archivo está abierto
-  if (!binaryFile.is_open())
-  {
-    std::cerr << "JAVI: Error al abrir el archivo: " << fileName << std::endl;
-    return;
-  }
-
-  const int width = orig.width;
-  const int height = orig.height;
-  const int stride = orig.stride;
-
-  binData data{};
-  data.width    = orig.width;
-  data.height   = orig.height;
-  data.bitdepth = bitdepth;
-  data.qp_base  = qp_base;
-  data.qp       = qp;
-  data.bits     = bits;
-  data.dist     = dist;
-  data.cost     = cost;
-
-  // Escribe la estructura Data en el archivo
-  binaryFile.write(reinterpret_cast<const char *>(&data), sizeof(binData));
-
-  // Escribe los valores de los píxeles
-  for (int row = 0; row < height; row++) {
-    for (int col = 0; col < width; col++) {
-      // Accede al píxel actual
-      Pel pixel = orig.at(col, row);
-      // Escribe el píxel al archivo
-      binaryFile.write(reinterpret_cast<const char *>(&pixel), sizeof(Pel));
-    }
-    // Nota: No necesitamos ajustar orig.buf por la fila actual porque el acceso se maneja mediante orig.at(col, row)
-    //orig.buf += stride;
-  }
-
-  // Cierra el archivo
-  binaryFile.close();
-}
-*/
 #endif

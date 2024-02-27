@@ -522,7 +522,7 @@ protected:
   bool updateISPStatusFromRelCU           ( double bestNonISPCostCurrCu, ModeInfo bestNonISPModeCurrCu, int& bestISPModeInRelCU );
   void xFinishISPModes                    ( );
 #if JAVIMODE
-  void saveInformationCSV (std::string fileName, PelBuf orig, int8_t qp_base, int8_t qp, int qpa, int bitdepth, uint32_t imagewidth, uint32_t imageheight, double a_pic, uint64_t bits, Distortion dist, double cost);
+  void saveInformationCSV (PelBuf orig, int8_t qp_base, int8_t qp, int qpa, int bitdepth, uint32_t imagewidth, uint32_t imageheight, double a_pic, uint64_t bits, Distortion dist, double cost);
   //void saveInformationBinary (std::string fileName, PelBuf orig, int8_t qp_base, int8_t qp, int bitdepth, uint64_t bits, Distortion dist, double cost);
 #endif
 };// END CLASS DEFINITION EncSearch
