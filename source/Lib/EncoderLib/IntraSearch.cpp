@@ -3664,9 +3664,7 @@ void IntraSearch::xIntraCodingTUBlock(TransformUnit &tu, const ComponentID &comp
 }
 
 #if JAVIMODE
-void IntraSearch::xIntraCodingTUBlockJavi(TransformUnit &tu, const ComponentID &compID, Distortion &dist, int &iQPAdapt,
-                                      const int &default0Save1Load2, uint32_t *numSig,
-                                      std::vector<TrMode> *trModes, const bool loadTr)
+void IntraSearch::xIntraCodingTUBlockJavi(TransformUnit &tu, const ComponentID &compID, Distortion &dist, int &iQPAdapt, uint32_t *numSig)
 {
   CHECK(!tu.blocks[compID].valid(), "JAVI: tu not valid");
 
@@ -3685,12 +3683,22 @@ void IntraSearch::xIntraCodingTUBlockJavi(TransformUnit &tu, const ComponentID &
   PelBuf         piReco                     = cs.getRecoBuf   (area);
 
   const PredictionUnit &pu                  = *cs.getPU(area.pos(), chType);
+  const uint32_t           uiChFinalMode        = PU::getFinalIntraMode(pu, chType);
 
   //===== init availability pattern =====
-  const Slice           &slice = *cs.slice;
+  PelBuf sharedPredTS( m_pSharedPredTransformSkip[compID], area );
+
+  CompArea areaPredReg(COMPONENT_Y, tu.chromaFormat, area);
   
+  initIntraPatternChType(*tu.cu, area);
+
+  //===== get prediction signal =====
+  predIntraAng(compID, piPred, pu);
+
+  const Slice           &slice = *cs.slice;
   //===== get residual signal =====
   piResi.copyFrom( piOrg  );
+  piResi.subtract( piPred );
 
   //===== transform and quantization =====
   //--- init rate estimation arrays for RDOQ ---
@@ -3703,29 +3711,23 @@ void IntraSearch::xIntraCodingTUBlockJavi(TransformUnit &tu, const ComponentID &
   m_pcTrQuant->selectLambda(compID);
 #endif
 
-  if( isLuma(compID) )
-  {
-    if (!(m_pcEncCfg->getCostMode() == COST_LOSSLESS_CODING && slice.isLossless() && tu.mtsIdx[compID] == 0) || tu.cu->bdpcmMode != 0)
-    {
-      m_pcTrQuant->transformNxN(tu, compID, cQP, uiAbsSum, m_CABACEstimator->getCtx(), loadTr);
-    }
+  m_pcTrQuant->transformNxN(tu, compID, cQP, uiAbsSum, m_CABACEstimator->getCtx(), false);
 
-    //--- inverse transform ---
-    if (uiAbsSum > 0)
-    {
-      m_pcTrQuant->invTransformNxN(tu, compID, piResi, cQP);
-    }
-    else
-    {
-      piResi.fill(0);
-    }
+  //--- inverse transform ---
+  if (uiAbsSum > 0)
+  {
+    m_pcTrQuant->invTransformNxN(tu, compID, piResi, cQP);
+  }
+  else
+  {
+    piResi.fill(0);
   }
 
   //===== reconstruction =====
-  piReco.copyFrom(piResi);
+  piReco.reconstruct(piPred, piResi, cs.slice->clpRng( compID ));
+
 
   //===== update distortion =====
-  //dist += m_pcRdCost->getDistPart(piOrg, piReco, bitDepth, compID, DF_SSE);
   dist = m_pcRdCost->getDistPart(piOrg, piReco, bitDepth, compID, DF_SSE);
   
   double W_k = 0.0;
@@ -3735,7 +3737,7 @@ void IntraSearch::xIntraCodingTUBlockJavi(TransformUnit &tu, const ComponentID &
 
   iQPAdapt = int(floor(3.0 * log(1.0 / W_k) / log(2.0) + 0.5));
 
-  printf("default dist[%d]\tweightedDist[%.3f]\n", (int)dist, W_k);fflush(stdout);
+  //printf("default dist[%d]\tweightedDist[%.3f]\n", (int)dist, W_k);fflush(stdout);
   dist = (Distortion)((double)dist * W_k);
 }
 #endif
@@ -4282,7 +4284,7 @@ bool IntraSearch::xRecurIntraCodingLumaQT( CodingStructure &cs, Partitioner &par
 
               // Default VVC SAD/HAD distortion
               int iQPAdapt_tmp = 0;
-              xIntraCodingTUBlockJavi(tu, COMPONENT_Y, distJavi, iQPAdapt_tmp, default0Save1Load2, &numSig);
+              xIntraCodingTUBlockJavi(tu, COMPONENT_Y, distJavi, iQPAdapt_tmp, &numSig);
               if (qp == qp_base)
               {
                 iQPAdapt = iQPAdapt_tmp;

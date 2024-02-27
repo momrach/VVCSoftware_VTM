@@ -493,8 +493,7 @@ protected:
                            std::vector<TrMode> *trModes = nullptr, const bool loadTr = false);
   #if JAVIMODE
   void xIntraCodingTUBlockJavi(TransformUnit &tu, const ComponentID &compID, Distortion &dist, int &iQPAdapt,
-                           const int &default0Save1Load2 = 0, uint32_t *numSig = nullptr,
-                           std::vector<TrMode> *trModes = nullptr, const bool loadTr = false);
+                           uint32_t *numSig = nullptr);
   #endif
   void xIntraCodingACTTUBlock(TransformUnit &tu, const ComponentID &compID, Distortion &dist,
                               std::vector<TrMode> *trModes = nullptr, const bool loadTr = false);
