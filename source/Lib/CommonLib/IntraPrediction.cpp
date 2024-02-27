@@ -740,7 +740,6 @@ void IntraPrediction::geneIntrainterPred(const CodingUnit &cu)
   const PredictionUnit* pu = cu.firstPU;
 
   initIntraPatternChType(cu, pu->Y());
-  printf("IntraPrediction.cpp - geneIntrainterPred - predIntraAng - COMPONENT_Y\n");fflush(stdout);
   predIntraAng(COMPONENT_Y, cu.cs->getPredBuf(*pu).Y(), *pu);
   int maxCompID = 1;
   if (isChromaEnabled(pu->chromaFormat))
@@ -749,11 +748,9 @@ void IntraPrediction::geneIntrainterPred(const CodingUnit &cu)
     if (pu->chromaSize().width > 2)
     {
       initIntraPatternChType(cu, pu->Cb());
-      printf("IntraPrediction.cpp - geneIntrainterPred - predIntraAng - COMPONENT_Cb\n");fflush(stdout);
       predIntraAng(COMPONENT_Cb, cu.cs->getPredBuf(*pu).Cb(), *pu);
 
       initIntraPatternChType(cu, pu->Cr());
-      printf("IntraPrediction.cpp - geneIntrainterPred - predIntraAng - COMPONENT_Cr\n");fflush(stdout);
       predIntraAng(COMPONENT_Cr, cu.cs->getPredBuf(*pu).Cr(), *pu);
     }
   }

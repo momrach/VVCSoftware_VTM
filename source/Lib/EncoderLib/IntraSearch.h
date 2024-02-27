@@ -52,7 +52,6 @@
 #if JAVIMODE
 #include <fstream>
 #endif
-
 //! \ingroup EncoderLib
 //! \{
 

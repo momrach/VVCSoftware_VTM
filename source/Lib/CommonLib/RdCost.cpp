@@ -3982,12 +3982,10 @@ Distortion RdCost::xGetSADwMask( const DistParam& rcDtParam )
   sum <<= subShift;
   return (sum >> distortionShift );
 }
-
 #if JAVIMODE
 #ifndef BETA
   #define BETA 0.5   // value between 0.0 and 1; use 0.0 to obtain traditional PSNR
 #endif
-
 double RdCost::calcWeightedSquaredErrorJavi(const CPelBuf &org, const CPelBuf &rec,
                                             /*double &sumAct,*/ const uint32_t bitDepth,
                                               const uint32_t imageWidth, const uint32_t imageHeight,
