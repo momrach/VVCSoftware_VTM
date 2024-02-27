@@ -151,10 +151,6 @@ public:
   double        calcRdCost            ( uint64_t fracBits, Distortion distortion );
 #endif
 
-#if JAVIMODE
-  double        calcRdCostJavi        ( uint64_t fracBits, Distortion distortion );
-#endif
-
   void          setDistortionWeight   ( const ComponentID compID, const double distortionWeight ) { m_distortionWeight[compID] = distortionWeight; }
   void          setLambda             ( double dLambda, const BitDepths &bitDepths );
 
@@ -404,6 +400,11 @@ private:
   template<X86_VEXT vext>
   static Distortion xGetSSE_HBD_SIMD(const DistParam& pcDtParam);
 #endif
+#if JAVIMODE
+  static double calcWeightedSquaredErrorJavi(const CPelBuf &org, const CPelBuf &rec, /*double &sumAct,*/
+                                             const uint32_t bitDepth, const uint32_t imageWidth,
+                                             const uint32_t imageHeight, int blockWidth, int blockHeight);
+#endif
 
   template<X86_VEXT vext>
   static Distortion xGetSAD_SIMD    ( const DistParam& pcDtParam );
@@ -439,6 +440,9 @@ public:
 #endif
 
   Distortion   getDistPart(const CPelBuf &org, const CPelBuf &cur, const Pel* mask, int bitDepth, const ComponentID compID, DFunc eDFunc);
+#if JAVIMODE
+  double getDistPartJavi( const CPelBuf &org, const CPelBuf &cur, const int pictureWidth, const int pictureHeight, int bitDepth, const ComponentID compID, DFunc eDFunc );
+#endif
 };// END CLASS DEFINITION RdCost
 
 //! \}

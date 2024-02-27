@@ -76,14 +76,6 @@ double RdCost::calcRdCost( uint64_t fracBits, Distortion distortion )
 #endif
 }
 
-#if JAVIMODE
-double RdCost::calcRdCostJavi( uint64_t fracBits, Distortion distortion )
-{
-  CHECK(m_costMode == COST_STANDARD_LOSSY, "La codificación debe ser con pérdidas (COST_STANDARD_LOSSY)");
-  return m_DistScale * double( distortion ) + double( fracBits );
-}
-#endif
-
 void RdCost::setLambda( double dLambda, const BitDepths &bitDepths )
 {
   m_dLambda             = dLambda;
@@ -450,6 +442,34 @@ Distortion RdCost::getDistPart( const CPelBuf &org, const CPelBuf &cur, int bitD
     return cDtParam.distFunc( cDtParam );
   }
 }
+
+#if JAVIMODE
+double RdCost::getDistPartJavi( const CPelBuf &org, const CPelBuf &cur, const int pictureWidth, const int pictureHeight, int bitDepth, const ComponentID compID, DFunc eDFunc )
+{
+#ifndef BETA
+  #define BETA 0.5   // value between 0.0 and 1; use 0.0 to obtain traditional PSNR
+#endif
+  DistParam cDtParam;
+
+  cDtParam.org        = org;
+  cDtParam.cur        = cur;
+  cDtParam.step       = 1;
+  cDtParam.bitDepth   = bitDepth;
+  cDtParam.compID     = compID;
+
+  CHECK(isChroma(compID), "JAVI: Error, componentID must be Luma");
+
+  const double a_pic = 1.0 / (sqrt(16.0 * sqrt((3840.0 * 2160.0) / double(pictureWidth * pictureHeight)) * double(1 << (2 * bitDepth - 10)))); // inverse, speed up
+  
+
+  double a_k = 0.0, w_k = 0.0;
+  a_k = calcWeightedSquaredErrorJavi(org, cur, bitDepth, pictureWidth, pictureHeight, org.width, org.height);
+
+  w_k = a_k * a_pic;
+
+  return 1.0 / w_k;
+}
+#endif
 
 // ====================================================================================================================
 // Distortion functions
@@ -3962,4 +3982,52 @@ Distortion RdCost::xGetSADwMask( const DistParam& rcDtParam )
   sum <<= subShift;
   return (sum >> distortionShift );
 }
+
+#if JAVIMODE
+#ifndef BETA
+  #define BETA 0.5   // value between 0.0 and 1; use 0.0 to obtain traditional PSNR
+#endif
+
+double RdCost::calcWeightedSquaredErrorJavi(const CPelBuf &org, const CPelBuf &rec,
+                                            /*double &sumAct,*/ const uint32_t bitDepth,
+                                              const uint32_t imageWidth, const uint32_t imageHeight,
+                                              int blockWidth,            int blockHeight)
+{
+  const int    O = org.stride;
+  //const int    R = rec.stride;
+  const Pel   *o = org.bufAt(0, 0);
+  //const Pel   *r = rec.bufAt(0, 0);
+  const int yAct = 1;
+  const int xAct = 1;
+
+  const int hAct = blockHeight - 1;
+  const int wAct = blockWidth  - 1;
+  //uint64_t ssErr = 0; // sum of squared diffs
+  uint64_t saAct = 0; // sum of abs. activity
+  //double msAct;
+  int x, y;
+
+  double hpEner = 0.0;
+
+  for (y = yAct; y < hAct; y++)   // activity
+  {
+    for (x = xAct; x < wAct; x++)
+    {
+      const int f = 12 * (int)o[y*O + x] - 2 * ((int)o[y*O + x-1] + (int)o[y*O + x+1] + (int)o[(y-1)*O + x] + (int)o[(y+1)*O + x])
+                       - (int)o[(y-1)*O + x-1] - (int)o[(y-1)*O + x+1] - (int)o[(y+1)*O + x-1] - (int)o[(y+1)*O + x+1];
+      saAct += abs(f);
+    }
+  }
+
+  hpEner = double(saAct) / double((blockWidth - 2) * (blockHeight - 2));
+
+  // lower limit, compensate for highpass amplification
+  if (hpEner < double(1 << (bitDepth - 4)))
+  {
+    hpEner = double(1 << (bitDepth - 4));
+  }
+
+  return hpEner;
+}
+#endif
 //! \}

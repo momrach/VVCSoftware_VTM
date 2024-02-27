@@ -193,51 +193,6 @@ private:
   uint32_t cnt[MAX_NUM_COMPONENT+1];
   int shift[3], lastCnt[3], data[3], sumData[3];
 };
-#if JAVIMODE
-class GuardadorCSV {
-private:
-    std::ofstream archivoCSV;
-
-public:
-    GuardadorCSV(const std::string& nombreArchivo) {
-        // Abre el archivo en modo de escritura, si no existe lo crea
-        archivoCSV.open(nombreArchivo, std::ofstream::out | std::ofstream::app);
-
-        // Verifica si el archivo está abierto
-        if (!archivoCSV.is_open()) {
-            std::cerr << "Error al abrir el archivo: " << nombreArchivo << std::endl;
-            // Manejo de error, podría lanzar una excepción o terminar el programa
-        }
-    }
-
-    ~GuardadorCSV() {
-        // Cierra el archivo si aún está abierto
-        if (archivoCSV.is_open()) {
-            archivoCSV.close();
-        }
-    }
-
-    void escribirBloque(const std::vector<uint64_t>& pixelesBloque, uint64_t ancho, uint64_t alto, int8_t qp, uint64_t bitsProfundidad, double coste) {
-        // Asegura que el archivo esté abierto
-        if (!archivoCSV.is_open()) {
-            std::cerr << "Archivo no está abierto para escritura." << std::endl;
-            return;
-        }
-
-        // Escribe los píxeles del bloque
-        for (size_t i = 0; i < pixelesBloque.size(); ++i) {
-            archivoCSV << pixelesBloque[i];
-            if (i < pixelesBloque.size() - 1) {
-                archivoCSV << ",";
-            }
-        }
-
-        // Escribe el resto de la información
-        archivoCSV << "," << ancho << "," << alto << "," << qp << "," << bitsProfundidad << "," << coste << "\n";
-    }
-};
-#endif
-
 /// encoder search class
 class IntraSearch : public IntraPrediction
 {
@@ -538,7 +493,7 @@ protected:
                            const int &default0Save1Load2 = 0, uint32_t *numSig = nullptr,
                            std::vector<TrMode> *trModes = nullptr, const bool loadTr = false);
   #if JAVIMODE
-  void xIntraCodingTUBlockJavi(TransformUnit &tu, const ComponentID &compID, Distortion &dist,
+  void xIntraCodingTUBlockJavi(TransformUnit &tu, const ComponentID &compID, Distortion &dist, int &iQPAdapt,
                            const int &default0Save1Load2 = 0, uint32_t *numSig = nullptr,
                            std::vector<TrMode> *trModes = nullptr, const bool loadTr = false);
   #endif
@@ -568,8 +523,8 @@ protected:
   bool updateISPStatusFromRelCU           ( double bestNonISPCostCurrCu, ModeInfo bestNonISPModeCurrCu, int& bestISPModeInRelCU );
   void xFinishISPModes                    ( );
 #if JAVIMODE
-  void saveInformationCSV (std::string fileName, PelBuf orig, int8_t qp_base, int8_t qp, int bitdepth, uint64_t bits, Distortion dist, double cost);
-  void saveInformationBinary (std::string fileName, PelBuf orig, int8_t qp_base, int8_t qp, int bitdepth, uint64_t bits, Distortion dist, double cost);
+  void saveInformationCSV (std::string fileName, PelBuf orig, int8_t qp_base, int8_t qp, int qpa, int bitdepth, uint32_t imagewidth, uint32_t imageheight, double a_pic, uint64_t bits, Distortion dist, double cost);
+  //void saveInformationBinary (std::string fileName, PelBuf orig, int8_t qp_base, int8_t qp, int bitdepth, uint64_t bits, Distortion dist, double cost);
 #endif
 };// END CLASS DEFINITION EncSearch
 

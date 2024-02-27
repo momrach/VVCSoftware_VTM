@@ -3379,7 +3379,6 @@ void IntraSearch::xIntraCodingTUBlock(TransformUnit &tu, const ComponentID &comp
   CHECK( tu.jointCbCr && compID == COMPONENT_Cr, "wrong combination of compID and jointCbCr" );
   bool jointCbCr = tu.jointCbCr && compID == COMPONENT_Cb;
 
-#if !JAVIMODE
   if (compID == COMPONENT_Y)
   {
     PelBuf sharedPredTS( m_pSharedPredTransformSkip[compID], area );
@@ -3453,7 +3452,6 @@ void IntraSearch::xIntraCodingTUBlock(TransformUnit &tu, const ComponentID &comp
     }
   }
 
-#endif
 
   DTRACE( g_trace_ctx, D_PRED, "@(%4d,%4d) [%2dx%2d] IMode=%d\n", tu.lx(), tu.ly(), tu.lwidth(), tu.lheight(), uiChFinalMode );
   //DTRACE_PEL_BUF( D_PRED, piPred, tu, tu.cu->predMode, COMPONENT_Y );
@@ -3464,7 +3462,6 @@ void IntraSearch::xIntraCodingTUBlock(TransformUnit &tu, const ComponentID &comp
   {
     //===== get residual signal =====
     piResi.copyFrom( piOrg  );
-#if !JAVIMODE
     if (slice.getLmcsEnabledFlag() && m_pcReshape->getCTUFlag() && compID == COMPONENT_Y)
     {
       CompArea      tmpArea(COMPONENT_Y, area.chromaFormat, Position(0, 0), area.size());
@@ -3477,7 +3474,6 @@ void IntraSearch::xIntraCodingTUBlock(TransformUnit &tu, const ComponentID &comp
     {
       piResi.subtract( piPred );
     }
-#endif
   }
 
   //===== transform and quantization =====
@@ -3638,13 +3634,6 @@ void IntraSearch::xIntraCodingTUBlock(TransformUnit &tu, const ComponentID &comp
     }
   }
 
-#if JAVIMODE
-  piReco.copyFrom(piResi);
-  if (!(slice.getLmcsEnabledFlag() && m_pcReshape->getCTUFlag() && compID == COMPONENT_Y) && jointCbCr)
-  {
-    crReco.reconstruct(crPred, crResi, cs.slice->clpRng( COMPONENT_Cr ));
-  }
-#else 
   if (slice.getLmcsEnabledFlag() && m_pcReshape->getCTUFlag() && compID == COMPONENT_Y)
   {
     CompArea      tmpArea(COMPONENT_Y, area.chromaFormat, Position(0,0), area.size());
@@ -3661,7 +3650,6 @@ void IntraSearch::xIntraCodingTUBlock(TransformUnit &tu, const ComponentID &comp
     }
   }
 
-#endif
 
   //===== update distortion =====
 #if WCG_EXT
@@ -3699,9 +3687,9 @@ void IntraSearch::xIntraCodingTUBlock(TransformUnit &tu, const ComponentID &comp
 }
 
 #if JAVIMODE
-void IntraSearch::xIntraCodingTUBlockJavi(TransformUnit &tu, const ComponentID &compID, Distortion &dist,
-                                      const int &default0Save1Load2, uint32_t *numSig, std::vector<TrMode> *trModes,
-                                      const bool loadTr)
+void IntraSearch::xIntraCodingTUBlockJavi(TransformUnit &tu, const ComponentID &compID, Distortion &dist, int &iQPAdapt,
+                                      const int &default0Save1Load2, uint32_t *numSig,
+                                      std::vector<TrMode> *trModes, const bool loadTr)
 {
   CHECK(!tu.blocks[compID].valid(), "JAVI: tu not valid");
 
@@ -3762,7 +3750,16 @@ void IntraSearch::xIntraCodingTUBlockJavi(TransformUnit &tu, const ComponentID &
   //===== update distortion =====
   //dist += m_pcRdCost->getDistPart(piOrg, piReco, bitDepth, compID, DF_SSE);
   dist = m_pcRdCost->getDistPart(piOrg, piReco, bitDepth, compID, DF_SSE);
+  
+  double W_k = 0.0;
+  int picWidth    = (*((Size *) &(*((Area *) &(*((UnitArea *) cs.picture))[0])))).width;
+  int picHeight   = (*((Size *) &(*((Area *) &(*((UnitArea *) cs.picture))[0])))).height;
+  W_k    = m_pcRdCost->getDistPartJavi(piOrg, piReco, picWidth, picHeight, bitDepth, compID, DF_SSE);
 
+  iQPAdapt = int(floor(3.0 * log(1.0 / W_k) / log(2.0) + 0.5));
+
+  printf("default dist[%d]\tweightedDist[%.3f]\n", (int)dist, W_k);fflush(stdout);
+  dist = (Distortion)((double)dist * W_k);
 }
 #endif
 
@@ -4081,7 +4078,6 @@ bool IntraSearch::xRecurIntraCodingLumaQT( CodingStructure &cs, Partitioner &par
 
     TransformUnit &tu = csFull->addTU( CS::getArea( *csFull, currArea, partitioner.chType ), partitioner.chType );
     tu.depth = currDepth;
-    //tu.cu->qp = 32;
 
     const bool tsAllowed  = TU::isTSAllowed( tu, COMPONENT_Y );
     const bool mtsAllowed = CU::isMTSAllowed( cu, COMPONENT_Y );
@@ -4298,7 +4294,7 @@ bool IntraSearch::xRecurIntraCodingLumaQT( CodingStructure &cs, Partitioner &par
             std::vector<Resultado> resultados;             // Vector para almacenar los resultados
 
             PelBuf orig = tu.cs->getOrgBuf(tu.blocks[COMPONENT_Y]);
-
+            int    iQPAdapt = 0;
             for (int8_t qp = qp_start; qp <= qp_end; qp++) {
               // Se modifica internamente la QP usada por tu
               tu.cu->qp = qp;
@@ -4308,7 +4304,12 @@ bool IntraSearch::xRecurIntraCodingLumaQT( CodingStructure &cs, Partitioner &par
               double   costJavi = 0.0;
 
               // Default VVC SAD/HAD distortion
-              xIntraCodingTUBlockJavi(tu, COMPONENT_Y, distJavi, default0Save1Load2, &numSig);
+              int iQPAdapt_tmp = 0;
+              xIntraCodingTUBlockJavi(tu, COMPONENT_Y, distJavi, iQPAdapt_tmp, default0Save1Load2, &numSig);
+              if (qp == qp_base)
+              {
+                iQPAdapt = iQPAdapt_tmp;
+              }
               
               bitsJavi = xGetIntraFracBitsQT(*csFull, partitioner, true, false, -1, TU_NO_ISP, &cuCtx);
               costJavi = m_pcRdCost->calcRdCost(bitsJavi, distJavi);
@@ -4325,11 +4326,17 @@ bool IntraSearch::xRecurIntraCodingLumaQT( CodingStructure &cs, Partitioner &par
             if (it != resultados.end()) {
                 // Obtener el qp del resultado con el menor coste
                 int8_t qpConMenorCoste = it->QP;
+                int      bitDepth      = sps.getBitDepth(toChannelType(COMPONENT_Y));
+                uint32_t pictureWidth  = (*((Size*)&(*((Area*)&(*((UnitArea*)&cs.picture[0]))[0])))).width;
+                uint32_t pictureHeight = (*((Size*)&(*((Area*)&(*((UnitArea*)&cs.picture[0]))[0])))).height;
+                double   a_pic         = sqrt(16.0 * sqrt((3840.0 * 2160.0) / double(pictureWidth * pictureHeight)) * double(1 << (2 * bitDepth - 10)));
 
                 std::string CSVfileName = "test.csv";
-                saveInformationCSV(CSVfileName, orig, it->QP_base, it->QP, sps.getBitDepth(toChannelType(COMPONENT_Y)), it->Bits, it->DistLuma, it->Cost);
+                saveInformationCSV(CSVfileName, orig, it->QP_base, it->QP, iQPAdapt, bitDepth, pictureWidth, pictureHeight, a_pic, it->Bits, it->DistLuma, it->Cost);
+                /*
                 std::string BinfileName = "test.bin";
-                saveInformationBinary(BinfileName, orig, it->QP_base, it->QP, sps.getBitDepth(toChannelType(COMPONENT_Y)), it->Bits, it->DistLuma, it->Cost);
+                saveInformationBinary(BinfileName, orig, it->QP_base, it->QP, bitDepth, it->Bits, it->DistLuma, it->Cost);
+                */
             } else {
                 std::cout << "JAVI: No se encontraron resultados." << std::endl;
             }
@@ -6572,8 +6579,9 @@ void IntraSearch::xFinishISPModes()
 }
 
 #if JAVIMODE
-void IntraSearch::saveInformationCSV(std::string fileName, PelBuf orig, int8_t qp_base, int8_t qp, int bitdepth, uint64_t bits, Distortion dist, double cost)
+void IntraSearch::saveInformationCSV(std::string fileName, PelBuf orig, int8_t qp_base, int8_t qp, int qpa, int bitdepth, uint32_t imagewidth, uint32_t imageheight, double a_pic, uint64_t bits, Distortion dist, double cost)
 {
+  char          sep = ';'; // CSV separator
   std::ofstream CSVfile;
   // Abre el archivo en modo de escritura, si no existe lo crea
   CSVfile.open(fileName, std::ofstream::out | std::ofstream::app);
@@ -6585,23 +6593,24 @@ void IntraSearch::saveInformationCSV(std::string fileName, PelBuf orig, int8_t q
     return;
   }
 
-  const int width = orig.width;
-  const int height = orig.height;
-  const int stride = orig.stride;
+  const int width = orig.width; // block width
+  const int height = orig.height; // block height
+  //const int stride = orig.stride;
 
   // Escribe los encabezados si el archivo está vacío (opcional, depende de tu necesidad)
   //CSVfile << "width,heigh,bitdepth,qp_default,qp,bits,dist,cost,pixels\n";
 
-  std::ostringstream formattedCost;
-  formattedCost.precision(6);            // Set the number of digits after the decimal point to 6
-  formattedCost << std::fixed << cost;   // Apply fixed-point notation and insert the cost
+  std::ostringstream formattedA_pic;
+  formattedA_pic.precision(6);            // Set the number of digits after the decimal point to 6
+  formattedA_pic << std::fixed << a_pic;  // Apply fixed-point notation and insert the cost
 
   // Escribe la información inicial
-  CSVfile << width << "," << height << "," << bitdepth << "," << static_cast<int>(qp_base) << "," << static_cast<int>(qp) << "," << bits << "," << dist << "," << formattedCost.str() << ",";
+  //CSVfile << width << sep << height << sep << bitdepth << sep << static_cast<int>(qp_base) << sep << static_cast<int>(qp) << sep << qpa << sep << bits << sep << dist << sep << formattedCost.str() << sep;
+  CSVfile << width << sep << height << sep << bitdepth << sep << imagewidth << sep << imageheight << sep << formattedA_pic.str() << sep << static_cast<int>(qp_base) << sep << static_cast<int>(qp) << sep << qpa << sep;
 
   // Escribe el valor de los pixeles
-  CSVfile << "\"";
-
+  // 
+  //CSVfile << "\""; // Abre comillas
   for (int row = 0; row < height; row++) {
     for (int col = 0; col < width; col++) {
       // Accede al píxel actual
@@ -6610,19 +6619,20 @@ void IntraSearch::saveInformationCSV(std::string fileName, PelBuf orig, int8_t q
       CSVfile << *(&pixel);
       if (!(row == height - 1 && col == width - 1))
       {
-        CSVfile << ",";
+        CSVfile << sep;
       }
     }
     // Nota: No necesitamos ajustar orig.buf por la fila actual porque el acceso se maneja mediante orig.at(col, row)
     //orig.buf += stride;
   }
 
-  CSVfile << "\"\n";
+  //CSVfile << "\"\n"; // Cierra comillas
+  CSVfile << "\n";
 
   // Cierra el archivo
   CSVfile.close();
 }
-
+/*
 void IntraSearch::saveInformationBinary(std::string fileName, PelBuf orig, int8_t qp_base, int8_t qp, int bitdepth, uint64_t bits, Distortion dist, double cost)
 {
   // Abre el archivo en modo de escritura, si no existe lo crea
@@ -6667,5 +6677,6 @@ void IntraSearch::saveInformationBinary(std::string fileName, PelBuf orig, int8_
   // Cierra el archivo
   binaryFile.close();
 }
+*/
 #endif
 
