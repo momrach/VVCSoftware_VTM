@@ -46,6 +46,7 @@
 
 
 #include <math.h>
+#include <tensorflow/c/c_api.h>
 
 //! \ingroup EncoderLib
 //! \{
@@ -103,6 +104,7 @@ void EncSlice::init( EncLib* pcEncLib, const SPS& sps )
 
 void EncSlice::setUpLambda(Slice *slice, const double dLambda, int qp)
 {
+  printf("Hello from TensorFlow C library version %s\n", TF_Version());
   m_pcRdCost->resetStore();
   m_pcTrQuant->resetStore();
   // store lambda

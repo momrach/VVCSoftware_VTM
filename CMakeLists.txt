@@ -116,6 +116,12 @@ if( XCODE )
   add_subdirectory( "lldb" )
 endif()
 
+# Set TensorFlow include directory
+include_directories("/home/javier.ruiza/libtensorflow/include")
+
+# Set TensorFlow library path (this is not strictly necessary if you use target_link_libraries with absolute path)
+link_directories("/home/javier.ruiza/libtensorflow/lib")
+
 # add needed subdirectories
 add_subdirectory( "source/Lib/CommonLib" )
 add_subdirectory( "source/Lib/CommonAnalyserLib" )

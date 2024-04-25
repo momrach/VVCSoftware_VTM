@@ -15,3 +15,8 @@ deploy
 *.pyc
 /out/
 /doc/_minted-software-manual/
+/cfg/*.266
+/cfg/*.vtmbmsstats
+/cfg/*.yuv
+/cfg/*.csv
+/cfg/*.txt
