@@ -116,11 +116,14 @@ if( XCODE )
   add_subdirectory( "lldb" )
 endif()
 
-# Set TensorFlow include directory
-include_directories("/home/javier.ruiza/libtensorflow/include")
+# Aquí se añaden las configuraciones específicas de TensorFlow solo para Linux
+if( CMAKE_SYSTEM_NAME STREQUAL "Linux" )
+  # Set TensorFlow include directory
+  include_directories("$ENV{TENSORFLOW_DIR}/include")
 
-# Set TensorFlow library path (this is not strictly necessary if you use target_link_libraries with absolute path)
-link_directories("/home/javier.ruiza/libtensorflow/lib")
+  # Set TensorFlow library path
+  link_directories("$ENV{TENSORFLOW_DIR}/lib")
+endif()
 
 # add needed subdirectories
 add_subdirectory( "source/Lib/CommonLib" )

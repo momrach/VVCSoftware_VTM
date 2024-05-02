@@ -46,7 +46,9 @@
 
 
 #include <math.h>
+#if ENABLE_TENSOR_QPA
 #include <tensorflow/c/c_api.h>
+#endif
 
 //! \ingroup EncoderLib
 //! \{
@@ -104,7 +106,6 @@ void EncSlice::init( EncLib* pcEncLib, const SPS& sps )
 
 void EncSlice::setUpLambda(Slice *slice, const double dLambda, int qp)
 {
-  printf("Hello from TensorFlow C library version %s\n", TF_Version());
   m_pcRdCost->resetStore();
   m_pcTrQuant->resetStore();
   // store lambda
@@ -977,6 +978,15 @@ static bool applyQPAdaptation (Picture* const pcPic,       Slice* const pcSlice,
                                const bool useSharpLumaDQP,
                                const bool useFrameWiseQPA, const int previouslyAdaptedLumaQP = -1)
 {
+#if DISABLE_QPA_128
+  const int  iQPIndex    = pcSlice->getSliceQp(); // initial QP index for current slice, used in following loops
+  bool   sliceQPModified = false;
+  // A cada CTU le aplicamos la QP base
+  for (uint32_t ctuIdx = 0; ctuIdx < pcSlice->getNumCtuInSlice(); ctuIdx++){
+    uint32_t ctuRsAddr = pcSlice->getCtuAddrInSlice( ctuIdx );
+    pcPic->m_iOffsetCtu[ctuRsAddr] = (Pel) iQPIndex;
+  }
+#else
   const int  bitDepth    = pcSlice->getSPS()->getBitDepth (CHANNEL_TYPE_LUMA);
   const int  iQPIndex    = pcSlice->getSliceQp(); // initial QP index for current slice, used in following loops
   bool   sliceQPModified = false;
@@ -1190,17 +1200,66 @@ static bool applyQPAdaptation (Picture* const pcPic,       Slice* const pcSlice,
       }
     } // end iteration over all CTUs in current slice
   }
+#endif
 
   return sliceQPModified;
 }
 
 #if ENABLE_QPA_SUB_CTU
+#if ENABLE_TENSOR_QPA
+static inline float getBlocksPerFrame(const uint32_t width, const uint32_t height, const uint32_t pic_width, const uint32_t pic_height){
+  if (width == 0 || height == 0) {
+    std::cerr << "Error: width and height must be non-zero." << std::endl;
+    return 0.0;
+  }
+  float blocks_per_frame = (static_cast<float>(pic_width) * static_cast<float>(pic_height)) /
+                            (static_cast<float>(width) * static_cast<float>(height));
+  return blocks_per_frame;
+}
+
+// Function to convert CPelBuf to TF_Tensor*
+static TF_Tensor* CPelBufToTFTensor(const CPelBuf& picOrig, const unsigned int bsize, const int bitdepth) {
+  // Tensor dimensions
+  const int64_t dims[] = {1, bsize, bsize, 1};  // Batch size, height, width, channels
+
+  // Calculate the normalization factor
+  const float normFactor = static_cast<float>(std::pow(2, bitdepth) - 1);
+
+  // Allocate buffer for TensorFlow tensor
+  const size_t num_bytes = bsize * bsize * sizeof(float);
+  float* tensor_data = new float[bsize * bsize];
+
+  // Convert pixel data from int16_t to float and copy to buffer
+  for (int y = 0; y < bsize; y++) {
+    for (int x = 0; x < bsize; x++) {
+      tensor_data[y * bsize + x] = static_cast<float>(picOrig.buf[y * picOrig.stride + x]) / normFactor;
+    }
+  }
+
+  // Create a TensorFlow tensor with the data
+  TF_Tensor* input_tensor = TF_NewTensor(
+    TF_FLOAT,               // Data type
+    dims,                   // Tensor dimensions
+    4,                      // Number of dimensions
+    tensor_data,            // Tensor data
+    num_bytes,              // Length of the data in bytes
+    [](void* data, size_t, void*) { delete[] static_cast<float*>(data); }, // Deallocator
+    nullptr                 // Deallocator arg
+  );
+
+  return input_tensor;
+}
+#endif
 static int applyQPAdaptationSubCtu (CodingStructure &cs, const UnitArea ctuArea, const uint32_t ctuAddr, const bool useSharpLumaDQP)
 {
   const PreCalcValues &pcv = *cs.pcv;
   const Picture     *pcPic = cs.picture;
   const int       bitDepth = cs.slice->getSPS()->getBitDepth (CHANNEL_TYPE_LUMA); // overall image bit-depth
+#if ENABLE_TENSOR_QPA
+  const int   adaptedCtuQP = cs.slice->getSliceQpBase();
+#else
   const int   adaptedCtuQP = pcPic ? pcPic->m_iOffsetCtu[ctuAddr] : cs.slice->getSliceQpBase();
+#endif
 
   if (!pcPic || cs.slice->getCuQpDeltaSubdiv() == 0)
   {
@@ -1213,21 +1272,42 @@ static int applyQPAdaptationSubCtu (CodingStructure &cs, const UnitArea ctuArea,
   }
   if (cs.slice->getSliceQp() < MAX_QP && pcv.widthInCtus > 1)
   {
+#if !ENABLE_TENSOR_QPA
 #if SHARP_LUMA_DELTA_QP
     const int   lumaCtuDQP = useSharpLumaDQP ? lumaDQPOffset ((uint32_t)pcPic->m_uEnerHpCtu[ctuAddr], bitDepth) : 0;
+#endif
 #endif
     const unsigned     mts = std::min (cs.sps->getMaxTbSize(), pcv.maxCUWidth);
     const unsigned mtsLog2 = (unsigned)floorLog2(mts);
     const unsigned  stride = pcv.maxCUWidth >> mtsLog2;
+#if !ENABLE_TENSOR_QPA
     unsigned numAct = 0;    // number of block activities
     double   sumAct = 0.0; // sum of all block activities
     double   subAct[16];   // individual block activities
 #if SHARP_LUMA_DELTA_QP
     uint32_t subMLV[16];   // individual mean luma values
 #endif
+#endif
 
     CHECK (mts * 4 < pcv.maxCUWidth || mts * 4 < pcv.maxCUHeight, "max. transform size is too small for given CTU size");
 
+#if ENABLE_TENSOR_QPA
+    // Load the Tensorflow model
+    std::vector<int8_t> my_QP(4);
+    TF_Graph* graph = TF_NewGraph();
+    TF_Status* status = TF_NewStatus();
+    TF_SessionOptions* sess_opts = TF_NewSessionOptions();
+    TF_Buffer* run_opts = NULL;
+    const char* model_path = "/home/javier.ruiza/libtensorflowgpu/test_hybrid/hybrid_model";
+    const char* tags[] = {"serve"}; // tag used to load the model
+    int ntags = 1;
+    TF_Session* session = TF_LoadSessionFromSavedModel(sess_opts, run_opts, model_path, tags, ntags, graph, NULL, status);
+
+    if (TF_GetCode(status) != TF_OK) {
+        std::cerr << "Error loading model: " << TF_Message(status) << std::endl;
+        return adaptedCtuQP;
+    }
+#endif
     for (unsigned h = 0; h < (pcv.maxCUHeight >> mtsLog2); h++)
     {
       for (unsigned w = 0; w < stride; w++)
@@ -1235,13 +1315,87 @@ static int applyQPAdaptationSubCtu (CodingStructure &cs, const UnitArea ctuArea,
         const unsigned addr    = w + h * stride;
         const PosType  x       = ctuArea.lx() + w * mts;
         const PosType  y       = ctuArea.ly() + h * mts;
+#if ENABLE_TENSOR_QPA
+        const CompArea fltArea = clipArea (CompArea (COMPONENT_Y, pcPic->chromaFormat, Area (x, y, mts, mts)), pcPic->Y());
+#else
         const CompArea fltArea = clipArea (CompArea (COMPONENT_Y, pcPic->chromaFormat, Area (x > 0 ? x - 1 : 0, y > 0 ? y - 1 : 0, mts + (x > 0 ? 2 : 1), mts + (y > 0 ? 2 : 1))), pcPic->Y());
+#endif
         const CPelBuf  picOrig = pcPic->getOrigBuf (fltArea);
 
         if (x >= pcPic->lwidth() || y >= pcPic->lheight())
         {
           continue;
         }
+#if ENABLE_TENSOR_QPA
+        // Structured data
+        float blocks_per_frame = getBlocksPerFrame(mts, mts, pcv.lumaWidth, pcv.lumaHeight);
+        float baseQP_scaled = (static_cast<float>(adaptedCtuQP) - 32.01788424019076729) / 7.068845926864446128;
+        float blocks_per_frame_scaled = (blocks_per_frame - 1465.198313771639050) / 792.0314754755944477;
+        float structured_data_tmp[2] = {baseQP_scaled, blocks_per_frame_scaled};
+        float* structured_data = static_cast<float*>(malloc(2 * sizeof(float)));
+        memcpy(structured_data, structured_data_tmp, sizeof(structured_data_tmp));
+        const int64_t dims_structured[] = {1, 2}; // Structured tensor dimensions
+        TF_Tensor* input_tensor_structured = TF_NewTensor(
+          TF_FLOAT,               // Data type
+          dims_structured,        // Tensor dimensions
+          2,                      // Number of dimensions
+          structured_data,        // Tensor data
+          sizeof(float) * 2,      // Length of the data in bytes
+          [](void* data, size_t, void*) { delete[] static_cast<float*>(data); }, // Deallocator
+          nullptr                 // Deallocator arg
+        );
+
+        // Image data
+        TF_Tensor* input_tensor_image = CPelBufToTFTensor(picOrig, mts, bitDepth);
+
+        // Combined input (image and structured data)
+        TF_Tensor* input_tensors[] = {input_tensor_image, input_tensor_structured};
+
+        // Define input operations
+        TF_Output inputs[] = {
+          {TF_GraphOperationByName(graph, "serving_default_image_input"), 0},
+          {TF_GraphOperationByName(graph, "serving_default_structured_input"), 0}
+        };
+
+        if (inputs[0].oper == nullptr || inputs[1].oper == nullptr) {
+          std::cerr << "Error: Failed to find the input operations in the graph." << std::endl;
+          return adaptedCtuQP;
+        }
+
+        // Output operation
+        TF_Output output_op = {TF_GraphOperationByName(graph, "StatefulPartitionedCall"), 0};
+        if (output_op.oper == nullptr) {
+          std::cerr << "Error: Failed to find the operation 'StatefulPartitionedCall' in the graph." << std::endl;
+          return adaptedCtuQP;
+        }
+
+        TF_Tensor* output_tensor = nullptr;
+
+        // Run the session
+        TF_SessionRun(session, NULL,
+                      inputs, input_tensors, 2, // Input tensors, input tensor count
+                      &output_op, &output_tensor, 1, // Output tensors, output tensor count
+                      NULL, 0, // Target operations, target operation count
+                      NULL, status);
+
+        if (TF_GetCode(status) != TF_OK) {
+          std::cerr << "Error running the session: " << TF_Message(status) << std::endl;
+          return adaptedCtuQP;
+        }
+
+        // Extract and print the result
+        auto prediction = static_cast<float*>(TF_TensorData(output_tensor));
+        int prediction_int = static_cast<int>(floor(prediction[0]));
+        prediction_int = std::max(-6, std::min(6, prediction_int));
+
+        // Free resources
+        TF_DeleteTensor(input_tensor_image);
+        TF_DeleteTensor(input_tensor_structured);
+        TF_DeleteTensor(output_tensor);
+
+        //std::cout << "Model prediction: " << prediction_int << std::endl;
+        cs.picture->m_subCtuQP[addr] = (int8_t)Clip3 (0, MAX_QP, adaptedCtuQP + prediction_int);
+#else
         filterAndCalculateAverageEnergies (picOrig.buf,    picOrig.stride, subAct[addr],
                                            picOrig.height, picOrig.width,  bitDepth);
         numAct++;
@@ -1255,8 +1409,16 @@ static int applyQPAdaptationSubCtu (CodingStructure &cs, const UnitArea ctuArea,
           subMLV[addr] = pcPic->getOrigBuf (subArea).computeAvg();
         }
 #endif
+#endif // ENABLE_TENSOR_QPA
       }
     }
+#if ENABLE_TENSOR_QPA
+    // Free resources
+    TF_DeleteGraph(graph);
+    TF_DeleteSession(session, status);
+    TF_DeleteSessionOptions(sess_opts);
+    TF_DeleteStatus(status);
+#else
     if (sumAct <= 0.0)
     {
       return adaptedCtuQP;
@@ -1285,6 +1447,7 @@ static int applyQPAdaptationSubCtu (CodingStructure &cs, const UnitArea ctuArea,
 #endif
       }
     }
+#endif // ENABLE_TENSOR_QPA
   }
 
   return adaptedCtuQP;

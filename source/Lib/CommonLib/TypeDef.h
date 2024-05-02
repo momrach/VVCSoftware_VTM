@@ -222,6 +222,8 @@ typedef std::pair<int, int>  TrCost;
 #define ENABLE_QPA                                        1 ///< Non-normative perceptual QP adaptation according to JVET-H0047 and JVET-K0206. Deactivated by default, activated using encoder arguments --PerceptQPA=1 --SliceChromaQPOffsetPeriodicity=1
 #define ENABLE_QPA_SUB_CTU                              ( 1 && ENABLE_QPA ) ///< when maximum delta-QP depth is greater than zero, use sub-CTU QPA
 
+#define DISABLE_QPA_128                                   1 ///< Disables QPA for CTU level (128)
+#define ENABLE_TENSOR_QPA                                 1 ///< Use our neural network for QPA 64x64
 
 #define RDOQ_CHROMA                                       1 ///< use of RDOQ in chroma
 
