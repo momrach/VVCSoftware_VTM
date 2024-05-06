@@ -1298,7 +1298,7 @@ static int applyQPAdaptationSubCtu (CodingStructure &cs, const UnitArea ctuArea,
     TF_Status* status = TF_NewStatus();
     TF_SessionOptions* sess_opts = TF_NewSessionOptions();
     TF_Buffer* run_opts = NULL;
-    const char* model_path = "/home/javier.ruiza/libtensorflowgpu/test_hybrid/hybrid_model";
+    const char* model_path = "/home/javier.ruiza/SCRIPT_VTM_CSV/models/simple_9_FINAL512_noearly/model_epoch_85";
     const char* tags[] = {"serve"}; // tag used to load the model
     int ntags = 1;
     TF_Session* session = TF_LoadSessionFromSavedModel(sess_opts, run_opts, model_path, tags, ntags, graph, NULL, status);
