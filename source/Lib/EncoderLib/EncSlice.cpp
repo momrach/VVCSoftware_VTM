@@ -48,6 +48,17 @@
 #include <math.h>
 #if ENABLE_TENSOR_QPA
 #include <tensorflow/c/c_api.h>
+
+extern TF_Graph          *graph_64;
+extern TF_Graph          *graph_32;
+extern TF_Status         *status_64;
+extern TF_Status         *status_32;
+//extern TF_SessionOptions *sess_opts_64;
+//extern TF_SessionOptions *sess_opts_32;
+//extern TF_Buffer         *run_opts_64;
+//extern TF_Buffer         *run_opts_32;
+extern TF_Session        *session_64;
+extern TF_Session        *session_32;
 #endif
 
 //! \ingroup EncoderLib
@@ -1291,23 +1302,6 @@ static int applyQPAdaptationSubCtu (CodingStructure &cs, const UnitArea ctuArea,
 
     CHECK (mts * 4 < pcv.maxCUWidth || mts * 4 < pcv.maxCUHeight, "max. transform size is too small for given CTU size");
 
-#if ENABLE_TENSOR_QPA
-    // Load the Tensorflow model
-    std::vector<int8_t> my_QP(4);
-    TF_Graph* graph = TF_NewGraph();
-    TF_Status* status = TF_NewStatus();
-    TF_SessionOptions* sess_opts = TF_NewSessionOptions();
-    TF_Buffer* run_opts = NULL;
-    const char* model_path = "/home/javier.ruiza/SCRIPT_VTM_CSV/models/simple_9_FINAL512_noearly/model_epoch_85";
-    const char* tags[] = {"serve"}; // tag used to load the model
-    int ntags = 1;
-    TF_Session* session = TF_LoadSessionFromSavedModel(sess_opts, run_opts, model_path, tags, ntags, graph, NULL, status);
-
-    if (TF_GetCode(status) != TF_OK) {
-        std::cerr << "Error loading model: " << TF_Message(status) << std::endl;
-        return adaptedCtuQP;
-    }
-#endif
     for (unsigned h = 0; h < (pcv.maxCUHeight >> mtsLog2); h++)
     {
       for (unsigned w = 0; w < stride; w++)
@@ -1327,6 +1321,29 @@ static int applyQPAdaptationSubCtu (CodingStructure &cs, const UnitArea ctuArea,
           continue;
         }
 #if ENABLE_TENSOR_QPA
+        // Loading the right models
+        TF_Graph   *graph;
+        TF_Session *session;
+        TF_Status  *status;
+
+        switch (mts)
+        {
+        case 64:
+          graph   = graph_64;
+          status  = status_64;
+          session = session_64;
+          break;
+        case 32:
+          graph   = graph_32;
+          status  = status_32;
+          session = session_32;
+          break;
+        default:
+          std::cerr << "Error: mts should be 64 or 32, but it is [" << mts << "]." << std::endl;
+          return adaptedCtuQP;
+          break;
+        }
+
         // Structured data
         float blocks_per_frame = getBlocksPerFrame(mts, mts, pcv.lumaWidth, pcv.lumaHeight);
         float baseQP_scaled = (static_cast<float>(adaptedCtuQP) - 32.01788424019076729) / 7.068845926864446128;
@@ -1412,13 +1429,7 @@ static int applyQPAdaptationSubCtu (CodingStructure &cs, const UnitArea ctuArea,
 #endif // ENABLE_TENSOR_QPA
       }
     }
-#if ENABLE_TENSOR_QPA
-    // Free resources
-    TF_DeleteGraph(graph);
-    TF_DeleteSession(session, status);
-    TF_DeleteSessionOptions(sess_opts);
-    TF_DeleteStatus(status);
-#else
+#if !ENABLE_TENSOR_QPA
     if (sumAct <= 0.0)
     {
       return adaptedCtuQP;

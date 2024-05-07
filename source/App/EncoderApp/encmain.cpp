@@ -43,6 +43,9 @@
 #include "EncoderLib/EncLibCommon.h"
 #include "EncApp.h"
 #include "Utilities/program_options_lite.h"
+#if ENABLE_TENSOR_QPA
+#include <tensorflow/c/c_api.h>
+#endif
 
 //! \ingroup EncoderApp
 //! \{
@@ -50,6 +53,21 @@
 static const uint32_t settingNameWidth = 66;
 static const uint32_t settingHelpWidth = 84;
 static const uint32_t settingValueWidth = 3;
+
+#if ENABLE_TENSOR_QPA
+// Variable global para los modelos de tensorflow
+TF_Graph          *graph_64;
+TF_Graph          *graph_32;
+TF_Status         *status_64;
+TF_Status         *status_32;
+TF_SessionOptions *sess_opts_64;
+TF_SessionOptions *sess_opts_32;
+TF_Buffer         *run_opts_64;
+TF_Buffer         *run_opts_32;
+TF_Session        *session_64;
+TF_Session        *session_32;
+
+#endif
 // --------------------------------------------------------------------------------------------------------------------- //
 
 //macro value printing function
@@ -213,6 +231,34 @@ int main(int argc, char* argv[])
 #if PRINT_MACRO_VALUES
   printMacroSettings();
 #endif
+#if ENABLE_TENSOR_QPA
+  // Load the Tensorflow model
+  graph_64     = TF_NewGraph();
+  graph_32     = TF_NewGraph();
+  status_64    = TF_NewStatus();
+  status_32    = TF_NewStatus();
+  sess_opts_64 = TF_NewSessionOptions();
+  sess_opts_32 = TF_NewSessionOptions();
+  run_opts_64  = NULL;
+  run_opts_32  = NULL;
+  const char *tensor_model_64 = "/home/javier.ruiza/SCRIPT_VTM_CSV/models/simple_9_FINAL512_noearly/model_epoch_85";
+  const char *tensor_model_32 = "/home/javier.ruiza/SCRIPT_VTM_CSV/models32/simple_9_FINAL1024_noearly/model_epoch_85";
+  const char *tags[]          = { "serve" };   // tag used to load the model
+  int         ntags           = 1;
+  session_64  = TF_LoadSessionFromSavedModel(sess_opts_64, run_opts_64, tensor_model_64, tags, ntags, graph_64, NULL, status_64);
+  session_32  = TF_LoadSessionFromSavedModel(sess_opts_32, run_opts_32, tensor_model_32, tags, ntags, graph_32, NULL, status_32);
+
+  if (TF_GetCode(status_64) != TF_OK)
+  {
+    std::cerr << "Error loading model 64x64: " << TF_Message(status_64) << std::endl;
+    return -1;
+  }
+  if (TF_GetCode(status_32) != TF_OK)
+  {
+    std::cerr << "Error loading model 32x32: " << TF_Message(status_32) << std::endl;
+    return -1;
+  }
+#endif
 
   // starting time
   auto startTime  = std::chrono::steady_clock::now();
@@ -324,6 +370,18 @@ int main(int argc, char* argv[])
   printf(" Total Time: %12.3f sec. [user] %12.3f sec. [elapsed]\n",
          (endClock - startClock) * 1.0 / CLOCKS_PER_SEC,
          encTime / 1000.0);
+#endif
+#if ENABLE_TENSOR_QPA
+  // Free tensor resources
+  TF_DeleteGraph(graph_64);
+  TF_DeleteSession(session_64, status_64);
+  TF_DeleteSessionOptions(sess_opts_64);
+  TF_DeleteStatus(status_64);
+
+  TF_DeleteGraph(graph_32);
+  TF_DeleteSession(session_32, status_32);
+  TF_DeleteSessionOptions(sess_opts_32);
+  TF_DeleteStatus(status_32);
 #endif
 
   return 0;
