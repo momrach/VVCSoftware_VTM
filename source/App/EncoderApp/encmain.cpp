@@ -43,7 +43,7 @@
 #include "EncoderLib/EncLibCommon.h"
 #include "EncApp.h"
 #include "Utilities/program_options_lite.h"
-#if ENABLE_TENSOR_QPA
+#if ENABLE_OUR_QPA_64 || ENABLE_OUR_QPA_128
 #include <tensorflow/c/c_api.h>
 #endif
 
@@ -54,7 +54,7 @@ static const uint32_t settingNameWidth = 66;
 static const uint32_t settingHelpWidth = 84;
 static const uint32_t settingValueWidth = 3;
 
-#if ENABLE_TENSOR_QPA
+#if ENABLE_OUR_QPA_64 || ENABLE_OUR_QPA_128
 // Variable global para los modelos de tensorflow
 TF_Graph          *graph_64;
 TF_Graph          *graph_32;
@@ -231,7 +231,7 @@ int main(int argc, char* argv[])
 #if PRINT_MACRO_VALUES
   printMacroSettings();
 #endif
-#if ENABLE_TENSOR_QPA
+#if ENABLE_OUR_QPA_64 || ENABLE_OUR_QPA_128
   // Load the Tensorflow model
   graph_64     = TF_NewGraph();
   graph_32     = TF_NewGraph();
@@ -241,8 +241,8 @@ int main(int argc, char* argv[])
   sess_opts_32 = TF_NewSessionOptions();
   run_opts_64  = NULL;
   run_opts_32  = NULL;
-  const char *tensor_model_64 = "/home/javier.ruiza/SCRIPT_VTM_CSV/models/simple_9_FINAL512_noearly/model_epoch_85";
-  const char *tensor_model_32 = "/home/javier.ruiza/SCRIPT_VTM_CSV/models32/simple_9_FINAL1024_noearly/model_epoch_85";
+  const char *tensor_model_64 = "/home/javier.ruiza/SCRIPT_VTM_CSV/models/simple_9_FINAL512_noearly_largedataset/model_epoch_39";
+  const char *tensor_model_32 = "/home/javier.ruiza/SCRIPT_VTM_CSV/models/simple_9_FINAL512_noearly_largedataset/model_epoch_39";
   const char *tags[]          = { "serve" };   // tag used to load the model
   int         ntags           = 1;
   session_64  = TF_LoadSessionFromSavedModel(sess_opts_64, run_opts_64, tensor_model_64, tags, ntags, graph_64, NULL, status_64);
@@ -371,7 +371,7 @@ int main(int argc, char* argv[])
          (endClock - startClock) * 1.0 / CLOCKS_PER_SEC,
          encTime / 1000.0);
 #endif
-#if ENABLE_TENSOR_QPA
+#if ENABLE_OUR_QPA_64 || ENABLE_OUR_QPA_128
   // Free tensor resources
   TF_DeleteGraph(graph_64);
   TF_DeleteSession(session_64, status_64);
