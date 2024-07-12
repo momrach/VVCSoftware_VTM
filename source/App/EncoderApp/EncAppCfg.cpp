@@ -3079,6 +3079,16 @@ bool EncAppCfg::parseCfg( int argc, char* argv[] )
     msg( WARNING, "*************************************************************************\n" );
   }
 
+#if ENABLE_OUR_QPA_64
+  if (m_bUsePerceptQPA && !m_bUseAdaptiveQP
+#if WCG_EXT && ER_CHROMA_QP_WCG_PPS
+      && (!m_wcgChromaQpControl.enabled)
+#endif
+      && ((1 << (m_log2MaxTbSize + 1)) == m_uiCTUSize))
+  {
+    m_cuQpDeltaSubdiv = 2;
+  }
+#else
 #if ENABLE_QPA_SUB_CTU
  #if QP_SWITCHING_FOR_PARALLEL
   if ((m_iQP < 38) && m_bUsePerceptQPA && !m_bUseAdaptiveQP && (m_sourceWidth <= 2048) && (m_sourceHeight <= 1280)
@@ -3108,6 +3118,7 @@ bool EncAppCfg::parseCfg( int argc, char* argv[] )
   }
 #endif
 #endif // ENABLE_QPA
+#endif // ENABLE_OUR_QPA_64
 
 
 #if JVET_Z0120_SII_SEI_PROCESSING

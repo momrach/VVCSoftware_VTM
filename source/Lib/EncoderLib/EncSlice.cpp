@@ -1516,7 +1516,7 @@ static int applyQPAdaptationSubCtu (CodingStructure &cs, const UnitArea ctuArea,
   const Picture     *pcPic = cs.picture;
   const int       bitDepth = cs.slice->getSPS()->getBitDepth (CHANNEL_TYPE_LUMA); // overall image bit-depth
   const int   adaptedCtuQP = pcPic ? pcPic->m_iOffsetCtu[ctuAddr] : cs.slice->getSliceQpBase();
-  //const int         baseQP = cs.slice->getSliceQpBase(); // Saved for testing and other purposes
+  const int         baseQP = cs.slice->getSliceQpBase(); // Saved for testing and other purposes
 
   if (!pcPic || cs.slice->getCuQpDeltaSubdiv() == 0)
   {
@@ -1657,7 +1657,9 @@ static int applyQPAdaptationSubCtu (CodingStructure &cs, const UnitArea ctuArea,
         TF_DeleteTensor(output_tensor);
 
         //std::cout << "Model prediction: " << prediction_int << std::endl;
-        cs.picture->m_subCtuQP[addr] = (int8_t)Clip3 (0, MAX_QP, adaptedCtuQP + prediction_int);
+        //cs.picture->m_subCtuQP[addr] = (int8_t)Clip3 (0, MAX_QP, adaptedCtuQP + prediction_int);
+        int new_QP                   = Clip3(baseQP - 6, baseQP + 6, adaptedCtuQP + prediction_int);
+        cs.picture->m_subCtuQP[addr] = (int8_t) Clip3(0, MAX_QP, new_QP);
 #else
         filterAndCalculateAverageEnergies (picOrig.buf,    picOrig.stride, subAct[addr],
                                            picOrig.height, picOrig.width,  bitDepth);
