@@ -3149,6 +3149,12 @@ void EncGOP::compressGOP( int iPOCLast, int iNumPicRcvd, PicList& rcListPic,
       const PreCalcValues &pcv = *pcPic->cs->pcv;
       const unsigned   mtsLog2 = (unsigned)floorLog2(std::min (pcPic->cs->sps->getMaxTbSize(), pcv.maxCUWidth));
       pcPic->m_subCtuQP.resize ((pcv.maxCUWidth >> mtsLog2) * (pcv.maxCUHeight >> mtsLog2));
+#if ENABLE_OUR_QPA_32
+      CHECK(pcv.maxCUWidth != 128, "Javi error: maxCUWidth must be 128.");
+      CHECK(pcPic->cs->sps->getMaxTbSize() != 64, "Javi error: maxTbSize must be 64.");
+      const unsigned tamanoParticion = 1 << (2 * (pcSlice->getCuQpDeltaSubdiv() >> 1));
+      pcPic->m_subCtuQP_depth2.resize(tamanoParticion);
+#endif
     }
 #endif
 #endif

@@ -1141,6 +1141,15 @@ void EncModeCtrlMTnoRQT::initCULevel( Partitioner &partitioner, const CodingStru
         const unsigned  stride = pcv.maxCUWidth >> mtsLog2;
 
         baseQP = cs.picture->m_subCtuQP[((pos.x & pcv.maxCUWidthMask) >> mtsLog2) + stride * ((pos.y & pcv.maxCUHeightMask) >> mtsLog2)];
+#if ENABLE_OUR_QPA_32
+        if (partitioner.currArea().lwidth() <= 32 && partitioner.currArea().lwidth() <= 32)
+        {
+          const unsigned mtsLog2_depth2 = mtsLog2 - 1;
+          const unsigned stride_depth2  = pcv.maxCUWidth >> mtsLog2_depth2;
+          
+          baseQP = cs.picture->m_subCtuQP_depth2[((pos.x & pcv.maxCUWidthMask) >> mtsLog2_depth2) + stride_depth2 * ((pos.y & pcv.maxCUHeightMask) >> mtsLog2_depth2)];
+        }
+#endif
       }
     }
 #endif

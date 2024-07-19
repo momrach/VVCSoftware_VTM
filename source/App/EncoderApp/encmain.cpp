@@ -43,7 +43,7 @@
 #include "EncoderLib/EncLibCommon.h"
 #include "EncApp.h"
 #include "Utilities/program_options_lite.h"
-#if ENABLE_OUR_QPA_64 || ENABLE_OUR_QPA_128
+#if ENABLE_OUR_QPA_64 || ENABLE_OUR_QPA_32 || ENABLE_OUR_QPA_128
 #include <tensorflow/c/c_api.h>
 #endif
 
@@ -57,16 +57,18 @@ static const uint32_t settingValueWidth = 3;
 #if ENABLE_OUR_QPA_64 || ENABLE_OUR_QPA_128
 // Variable global para los modelos de tensorflow
 TF_Graph          *graph_64;
-TF_Graph          *graph_32;
 TF_Status         *status_64;
-TF_Status         *status_32;
 TF_SessionOptions *sess_opts_64;
-TF_SessionOptions *sess_opts_32;
 TF_Buffer         *run_opts_64;
-TF_Buffer         *run_opts_32;
 TF_Session        *session_64;
+#endif
+#if ENABLE_OUR_QPA_32 
+// Variable global para los modelos de tensorflow
+TF_Graph          *graph_32;
+TF_Status         *status_32;
+TF_SessionOptions *sess_opts_32;
+TF_Buffer         *run_opts_32;
 TF_Session        *session_32;
-
 #endif
 // --------------------------------------------------------------------------------------------------------------------- //
 
@@ -234,25 +236,32 @@ int main(int argc, char* argv[])
 #if ENABLE_OUR_QPA_64 || ENABLE_OUR_QPA_128
   // Load the Tensorflow model
   graph_64     = TF_NewGraph();
-  graph_32     = TF_NewGraph();
   status_64    = TF_NewStatus();
-  status_32    = TF_NewStatus();
   sess_opts_64 = TF_NewSessionOptions();
-  sess_opts_32 = TF_NewSessionOptions();
   run_opts_64  = NULL;
-  run_opts_32  = NULL;
   const char *tensor_model_64 = "/home/javier.ruiza/SCRIPT_VTM_CSV/models/simple_9_FINAL512_noearly_largedataset/model_epoch_39";
-  const char *tensor_model_32 = "/home/javier.ruiza/SCRIPT_VTM_CSV/models/simple_9_FINAL512_noearly_largedataset/model_epoch_39";
-  const char *tags[]          = { "serve" };   // tag used to load the model
-  int         ntags           = 1;
-  session_64  = TF_LoadSessionFromSavedModel(sess_opts_64, run_opts_64, tensor_model_64, tags, ntags, graph_64, NULL, status_64);
-  session_32  = TF_LoadSessionFromSavedModel(sess_opts_32, run_opts_32, tensor_model_32, tags, ntags, graph_32, NULL, status_32);
+  const char *tags_64[]       = { "serve" };   // tag used to load the model
+  int         ntags_64        = 1;
+  session_64  = TF_LoadSessionFromSavedModel(sess_opts_64, run_opts_64, tensor_model_64, tags_64, ntags_64, graph_64, NULL, status_64);
 
   if (TF_GetCode(status_64) != TF_OK)
   {
     std::cerr << "Error loading model 64x64: " << TF_Message(status_64) << std::endl;
     return -1;
   }
+#endif
+#if ENABLE_OUR_QPA_32
+  // Load the Tensorflow model
+  graph_32     = TF_NewGraph();
+  status_32    = TF_NewStatus();
+  sess_opts_32 = TF_NewSessionOptions();
+  run_opts_32  = NULL;
+  //const char *tensor_model_32 = "/home/javier.ruiza/SCRIPT_VTM_CSV/models32/simple_colineas_32x32_v07_filter";
+  const char *tensor_model_32 = "/home/javier.ruiza/SCRIPT_VTM_CSV/models32/simple_colineas_32x32_v11_filter";
+  const char *tags_32[]       = { "serve" };   // tag used to load the model
+  int         ntags_32        = 1;
+  session_32  = TF_LoadSessionFromSavedModel(sess_opts_32, run_opts_32, tensor_model_32, tags_32, ntags_32, graph_32, NULL, status_32);
+
   if (TF_GetCode(status_32) != TF_OK)
   {
     std::cerr << "Error loading model 32x32: " << TF_Message(status_32) << std::endl;
@@ -377,7 +386,9 @@ int main(int argc, char* argv[])
   TF_DeleteSession(session_64, status_64);
   TF_DeleteSessionOptions(sess_opts_64);
   TF_DeleteStatus(status_64);
-
+#endif
+#if ENABLE_OUR_QPA_32
+  // Free tensor resources
   TF_DeleteGraph(graph_32);
   TF_DeleteSession(session_32, status_32);
   TF_DeleteSessionOptions(sess_opts_32);

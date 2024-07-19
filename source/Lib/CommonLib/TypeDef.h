@@ -119,7 +119,7 @@ typedef std::pair<int, int>  TrCost;
 // ====================================================================================================================
 
 #ifndef ENABLE_TRACING
-#define ENABLE_TRACING                                    0 // DISABLE by default (enable only when debugging, requires 15% run-time in decoding) -- see documentation in 'doc/DTrace for NextSoftware.pdf'
+#define ENABLE_TRACING                                    1 // DISABLE by default (enable only when debugging, requires 15% run-time in decoding) -- see documentation in 'doc/DTrace for NextSoftware.pdf'
 #endif
 
 #if ENABLE_TRACING
@@ -222,8 +222,9 @@ typedef std::pair<int, int>  TrCost;
 #define ENABLE_QPA                                        1 ///< Non-normative perceptual QP adaptation according to JVET-H0047 and JVET-K0206. Deactivated by default, activated using encoder arguments --PerceptQPA=1 --SliceChromaQPOffsetPeriodicity=1
 #define ENABLE_QPA_SUB_CTU                              ( 1 && ENABLE_QPA ) ///< when maximum delta-QP depth is greater than zero, use sub-CTU QPA
 
-#define BYPASS_QPA_128                                  ( 1 && ENABLE_QPA )         ///< Bypasses QPA for CTU level (128), but allows sub-CTU QPA
+#define BYPASS_QPA_128                                  ( 0 && ENABLE_QPA )         ///< Bypasses QPA for CTU level (128), but allows sub-CTU QPA if enabled
 #define ENABLE_OUR_QPA_64                               ( 1 && ENABLE_QPA_SUB_CTU ) ///< Use our neural network for QPA 64x64
+#define ENABLE_OUR_QPA_32                               ( 1 && ENABLE_QPA_SUB_CTU ) ///< Use our neural network for QPA 32x32
 #define ENABLE_OUR_QPA_128                              ( 0 && !BYPASS_QPA_128 )    ///< Use our neural network for QPA 128x128
 
 #define RDOQ_CHROMA                                       1 ///< use of RDOQ in chroma

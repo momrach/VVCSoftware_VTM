@@ -46,15 +46,18 @@
 
 
 #include <math.h>
-#if ENABLE_OUR_QPA_64 || ENABLE_OUR_QPA_128
+#if ENABLE_OUR_QPA_64 || ENABLE_OUR_QPA_32 || ENABLE_OUR_QPA_128
 #include <tensorflow/c/c_api.h>
-
+#endif
+#if ENABLE_OUR_QPA_64 || ENABLE_OUR_QPA_128
 extern TF_Graph          *graph_64;
-extern TF_Graph          *graph_32;
 extern TF_Status         *status_64;
-extern TF_Status         *status_32;
 extern TF_Session        *session_64;
-extern TF_Session        *session_32;
+#endif
+#if ENABLE_OUR_QPA_32
+extern TF_Graph   *graph_32;
+extern TF_Status  *status_32;
+extern TF_Session *session_32;
 #endif
 
 //! \ingroup EncoderLib
@@ -981,7 +984,7 @@ void EncSlice::resetQP( Picture* pic, int sliceQP, double lambda )
 }
 
 #if ENABLE_QPA
-#if ENABLE_OUR_QPA_64 || ENABLE_OUR_QPA_128
+#if ENABLE_OUR_QPA_64 || ENABLE_OUR_QPA_32 || ENABLE_OUR_QPA_128
 // Function to convert CPelBuf to TF_Tensor*
 static TF_Tensor* CPelBufToTFTensor(const CPelBuf& picOrig, const unsigned int bsize, const int bitdepth) {
   // Tensor dimensions
@@ -1023,6 +1026,98 @@ static inline float getBlocksPerFrame(const uint32_t width, const uint32_t heigh
                             (static_cast<float>(width) * static_cast<float>(height));
   return blocks_per_frame;
 }
+#endif // ENABLE_OUR_QPA_64 || ENABLE_OUR_QPA_32 || ENABLE_OUR_QPA_128
+#if ENABLE_OUR_QPA_32
+static void GenSlopeMDV(const CPelBuf& picOrig, int nSlopes, int N, float& minMDV, float& maxMDV, float& meanMDV, float& varMDV) {
+  // Obtenemos el vector a partir de picOrig
+  std::vector<int> PU (N * N);
+  for (int y = 0; y < N; y++) {
+    for (int x = 0; x < N; x++) {
+      PU[y * N + x] = static_cast<float>(picOrig.buf[y * picOrig.stride + x]);
+    }
+  }
+  
+  // Calculamos las Varianzas Medias Direccionales para cada Slope
+  int s = N; // Tamaño de la PU
+  std::vector<int> ixsSlopes(nSlopes); // Lista de las Slopes
+  std::iota(ixsSlopes.begin(), ixsSlopes.end(), 0); // Llenamos con 0, 1, ..., nSlopes-1
+
+  const int SlopeList[12][2] = { {-1, 1}, {-1, 2}, {-1, 4}, {0, 1}, {1, 4}, {2, 4}, {1, 1}, {4, 2}, {4, 1}, {1, 0}, {4, -1}, {4, -2} };
+  
+  std::vector<double> PUMDVs(nSlopes, 0.0);
+
+  for (int r = 0; r < nSlopes; ++r) {
+    int ry = SlopeList[r][0];
+    int rx = SlopeList[r][1];
+    std::vector<int> ListDy;
+    double VarLine = 0.0;
+    int nVar = 0;
+
+    for (int x = 1; x <= s; ++x) {
+      for (int y = 1; y <= s; ++y) {
+        int dy = rx * y - ry * x;
+        ListDy.push_back(dy);
+        std::sort(ListDy.begin(), ListDy.end());
+        ListDy.erase(std::unique(ListDy.begin(), ListDy.end()), ListDy.end());
+      }
+    }
+    int nCoLines = ListDy.size();
+
+    // Calculo los pixeles pertenecientes a cada colinea con slope r
+    int PixCount = 0;
+    for (int cl = 0; cl < nCoLines; ++cl) {
+      std::vector<std::vector<int> > Line; // row, col, Pixel
+
+      if (rx != 0) {
+        for (int x = 1; x <= s; ++x) {
+          int y = (ry * x + ListDy[cl]) / rx;
+          if ((ry * x + ListDy[cl]) % rx == 0 && y > 0 && y <= s) {
+            Line.push_back({ y, x, PU[(y - 1) * s + (x - 1)] });
+            PixCount++;
+          }
+        }
+      }
+      else {
+        for (int y = 1; y <= s; ++y) {
+          Line.push_back({ y, cl + 1, PU[(y - 1) * s + cl] });
+          PixCount++;
+        }
+      }
+
+      // Solo computo la varianza de las lineas con L>=2
+      if (Line.size() >= 2) {
+        std::vector<double> LinePixels;
+        for (size_t i = 0; i < Line.size(); ++i) {
+          LinePixels.push_back(static_cast<double>(Line[i][2]));
+        }
+        double mean = std::accumulate(LinePixels.begin(), LinePixels.end(), 0.0) / LinePixels.size();
+        double accum = 0.0;
+        for (size_t i = 0; i < LinePixels.size(); ++i) {
+          accum += (LinePixels[i] - mean) * (LinePixels[i] - mean);
+        }
+        VarLine = accum / LinePixels.size();
+        PUMDVs[r] += VarLine;
+        nVar++;
+      }
+    }
+
+    // Normalizo entre el numero de lineas procesadas
+    if (nVar > 1) {
+      PUMDVs[r] /= nVar;
+    }
+  }
+
+  // Calculamos minMDV, maxMDV, meanMDV, y varMDV
+  minMDV = *std::min_element(PUMDVs.begin(), PUMDVs.end());
+  maxMDV = *std::max_element(PUMDVs.begin(), PUMDVs.end());
+  meanMDV = std::accumulate(PUMDVs.begin(), PUMDVs.end(), 0.0) / PUMDVs.size();
+  double accum = 0.0;
+  for (size_t i = 0; i < PUMDVs.size(); ++i) {
+    accum += (PUMDVs[i] - meanMDV) * (PUMDVs[i] - meanMDV);
+  }
+  varMDV = accum / (PUMDVs.size() - 1); // ddof=1
+}
+#endif // ENABLE_OUR_QPA_32
 #if ENABLE_OUR_QPA_128
 // Function to downscale 128x128 to 64x64 and convert CPelBuf to TF_Tensor*
 static TF_Tensor* DownscaleAndConvertToTensor(const CPelBuf& picOrig, const unsigned int origSize, const unsigned int targetSize, const int bitdepth) {
@@ -1068,8 +1163,7 @@ static TF_Tensor* DownscaleAndConvertToTensor(const CPelBuf& picOrig, const unsi
 
   return input_tensor;
 }
-#endif
-#endif
+#endif // ENABLE_OUR_QPA_128
 static bool applyQPAdaptation (Picture* const pcPic,       Slice* const pcSlice,        const PreCalcValues& pcv,
                                const bool useSharpLumaDQP,
                                const bool useFrameWiseQPA, const int previouslyAdaptedLumaQP = -1)
@@ -1516,7 +1610,9 @@ static int applyQPAdaptationSubCtu (CodingStructure &cs, const UnitArea ctuArea,
   const Picture     *pcPic = cs.picture;
   const int       bitDepth = cs.slice->getSPS()->getBitDepth (CHANNEL_TYPE_LUMA); // overall image bit-depth
   const int   adaptedCtuQP = pcPic ? pcPic->m_iOffsetCtu[ctuAddr] : cs.slice->getSliceQpBase();
+#if ENABLE_OUR_QPA_64 || ENABLE_OUR_QPA_32
   const int         baseQP = cs.slice->getSliceQpBase(); // Saved for testing and other purposes
+#endif
 
   if (!pcPic || cs.slice->getCuQpDeltaSubdiv() == 0)
   {
@@ -1527,27 +1623,34 @@ static int applyQPAdaptationSubCtu (CodingStructure &cs, const UnitArea ctuArea,
   {
     cs.picture->m_subCtuQP[addr] = (int8_t)adaptedCtuQP;
   }
+#if ENABLE_OUR_QPA_32
+  for (unsigned addr = 0; addr < cs.picture->m_subCtuQP_depth2.size(); addr++)
+  {
+    cs.picture->m_subCtuQP_depth2[addr] = (int8_t)adaptedCtuQP;
+  }
+#endif
   if (cs.slice->getSliceQp() < MAX_QP && pcv.widthInCtus > 1)
   {
-#if !ENABLE_OUR_QPA_64
+#if !ENABLE_OUR_QPA_64 && !ENABLE_OUR_QPA_32
 #if SHARP_LUMA_DELTA_QP
     const int   lumaCtuDQP = useSharpLumaDQP ? lumaDQPOffset ((uint32_t)pcPic->m_uEnerHpCtu[ctuAddr], bitDepth) : 0;
 #endif
-#endif
+#endif // !ENABLE_OUR_QPA_64 && !ENABLE_OUR_QPA_32
     const unsigned     mts = std::min (cs.sps->getMaxTbSize(), pcv.maxCUWidth);
     const unsigned mtsLog2 = (unsigned)floorLog2(mts);
     const unsigned  stride = pcv.maxCUWidth >> mtsLog2;
-#if !ENABLE_OUR_QPA_64
+#if !ENABLE_OUR_QPA_64 && !ENABLE_OUR_QPA_32
     unsigned numAct = 0;    // number of block activities
     double   sumAct = 0.0; // sum of all block activities
     double   subAct[16];   // individual block activities
 #if SHARP_LUMA_DELTA_QP
     uint32_t subMLV[16];   // individual mean luma values
 #endif
-#endif
+#endif // !ENABLE_OUR_QPA_64 && !ENABLE_OUR_QPA_32
 
     CHECK (mts * 4 < pcv.maxCUWidth || mts * 4 < pcv.maxCUHeight, "max. transform size is too small for given CTU size");
 
+    // Bucle para CU de tamaño 64
     for (unsigned h = 0; h < (pcv.maxCUHeight >> mtsLog2); h++)
     {
       for (unsigned w = 0; w < stride; w++)
@@ -1555,7 +1658,7 @@ static int applyQPAdaptationSubCtu (CodingStructure &cs, const UnitArea ctuArea,
         const unsigned addr    = w + h * stride;
         const PosType  x       = ctuArea.lx() + w * mts;
         const PosType  y       = ctuArea.ly() + h * mts;
-#if ENABLE_OUR_QPA_64
+#if ENABLE_OUR_QPA_64 || ENABLE_OUR_QPA_32
         const CompArea fltArea = clipArea (CompArea (COMPONENT_Y, pcPic->chromaFormat, Area (x, y, mts, mts)), pcPic->Y());
 #else
         const CompArea fltArea = clipArea (CompArea (COMPONENT_Y, pcPic->chromaFormat, Area (x > 0 ? x - 1 : 0, y > 0 ? y - 1 : 0, mts + (x > 0 ? 2 : 1), mts + (y > 0 ? 2 : 1))), pcPic->Y());
@@ -1566,29 +1669,39 @@ static int applyQPAdaptationSubCtu (CodingStructure &cs, const UnitArea ctuArea,
         {
           continue;
         }
-#if ENABLE_OUR_QPA_64
-        // Loading the right models
-        TF_Graph   *graph;
-        TF_Session *session;
-        TF_Status  *status;
+#if !ENABLE_OUR_QPA_64 && !ENABLE_OUR_QPA_32
+        filterAndCalculateAverageEnergies (picOrig.buf,    picOrig.stride, subAct[addr],
+                                           picOrig.height, picOrig.width,  bitDepth);
+        numAct++;
+        sumAct += subAct[addr];
+#if SHARP_LUMA_DELTA_QP
 
-        switch (mts)
+        if (useSharpLumaDQP)
         {
-        case 64:
-          graph   = graph_64;
-          status  = status_64;
-          session = session_64;
-          break;
-        case 32:
-          graph   = graph_32;
-          status  = status_32;
-          session = session_32;
-          break;
-        default:
-          std::cerr << "Error: mts should be 64 or 32, but it is [" << mts << "]." << std::endl;
-          return adaptedCtuQP;
-          break;
+          const CompArea subArea = clipArea (CompArea (COMPONENT_Y, pcPic->chromaFormat, Area (x, y, mts, mts)), pcPic->Y());
+
+          subMLV[addr] = pcPic->getOrigBuf (subArea).computeAvg();
         }
+#endif
+#endif
+#if ENABLE_OUR_QPA_64
+        // Verifica que el bloque no se salga del frame
+        if (x + mts > pcPic->lwidth() || y + mts > pcPic->lheight())
+        {
+            continue;
+        }
+        // Verifica que el mts es válido
+        if (mts != 64)
+        {
+          std::cerr << "Error: mts should be 64, but it is [" << mts << "]." << std::endl;
+          continue;
+        }
+        //printf("PosType (x, y) = (%d, %d)\n\tmts: %d\tmtsLog2: %d\tstride: %d\n", x, y, mts, mtsLog2, stride);
+        
+        // Loading the right models
+        TF_Graph   *graph   = graph_64;
+        TF_Session *session = session_64;
+        TF_Status  *status  = status_64;
 
         // Structured data
         float blocks_per_frame = getBlocksPerFrame(mts, mts, pcv.lumaWidth, pcv.lumaHeight);
@@ -1622,14 +1735,16 @@ static int applyQPAdaptationSubCtu (CodingStructure &cs, const UnitArea ctuArea,
 
         if (inputs[0].oper == nullptr || inputs[1].oper == nullptr) {
           std::cerr << "Error: Failed to find the input operations in the graph." << std::endl;
-          return adaptedCtuQP;
+          //return adaptedCtuQP;
+          continue;
         }
 
         // Output operation
         TF_Output output_op = {TF_GraphOperationByName(graph, "StatefulPartitionedCall"), 0};
         if (output_op.oper == nullptr) {
           std::cerr << "Error: Failed to find the operation 'StatefulPartitionedCall' in the graph." << std::endl;
-          return adaptedCtuQP;
+          //return adaptedCtuQP;
+          continue;
         }
 
         TF_Tensor* output_tensor = nullptr;
@@ -1643,13 +1758,15 @@ static int applyQPAdaptationSubCtu (CodingStructure &cs, const UnitArea ctuArea,
 
         if (TF_GetCode(status) != TF_OK) {
           std::cerr << "Error running the session: " << TF_Message(status) << std::endl;
-          return adaptedCtuQP;
+          //return adaptedCtuQP;
+          continue;
         }
 
         // Extract and print the result
         auto prediction = static_cast<float*>(TF_TensorData(output_tensor));
         int prediction_int = static_cast<int>(floor(prediction[0]));
         prediction_int = std::max(-6, std::min(6, prediction_int));
+        //printf("\tPrediction: %d, ", prediction_int);
 
         // Free resources
         TF_DeleteTensor(input_tensor_image);
@@ -1660,24 +1777,11 @@ static int applyQPAdaptationSubCtu (CodingStructure &cs, const UnitArea ctuArea,
         //cs.picture->m_subCtuQP[addr] = (int8_t)Clip3 (0, MAX_QP, adaptedCtuQP + prediction_int);
         int new_QP                   = Clip3(baseQP - 6, baseQP + 6, adaptedCtuQP + prediction_int);
         cs.picture->m_subCtuQP[addr] = (int8_t) Clip3(0, MAX_QP, new_QP);
-#else
-        filterAndCalculateAverageEnergies (picOrig.buf,    picOrig.stride, subAct[addr],
-                                           picOrig.height, picOrig.width,  bitDepth);
-        numAct++;
-        sumAct += subAct[addr];
-#if SHARP_LUMA_DELTA_QP
-
-        if (useSharpLumaDQP)
-        {
-          const CompArea subArea = clipArea (CompArea (COMPONENT_Y, pcPic->chromaFormat, Area (x, y, mts, mts)), pcPic->Y());
-
-          subMLV[addr] = pcPic->getOrigBuf (subArea).computeAvg();
-        }
-#endif
-#endif // ENABLE_OUR_QPA_64
+        //printf("new_QP_64: %d [%d]\n", new_QP, cs.picture->m_subCtuQP[addr]);fflush(stdout);
+#endif // ENABLE_OUR_QPA_64 || ENABLE_OUR_QPA_32
       }
     }
-#if !ENABLE_OUR_QPA_64
+#if !ENABLE_OUR_QPA_64 && !ENABLE_OUR_QPA_32
     if (sumAct <= 0.0)
     {
       return adaptedCtuQP;
@@ -1706,7 +1810,132 @@ static int applyQPAdaptationSubCtu (CodingStructure &cs, const UnitArea ctuArea,
 #endif
       }
     }
-#endif // ENABLE_OUR_QPA_64
+#endif // !ENABLE_OUR_QPA_64 && !ENABLE_OUR_QPA_32
+#if ENABLE_OUR_QPA_32
+    const unsigned new_stride = pcv.maxCUWidth >> (mtsLog2 - 1);
+    const unsigned new_mts    = mts / 2;
+
+    // Bucle para CU de tamaño 32
+    for (unsigned h = 0; h < (pcv.maxCUHeight >> (mtsLog2 - 1)); h++)
+    {
+      for (unsigned w = 0; w < new_stride; w++)
+      {
+        const unsigned addr    = w + h * new_stride;
+
+        // Obtenemos el addr_64 para heredar su QP en lugar de usar la baseQP
+        unsigned h_64 = h / 2;
+        unsigned w_64 = w / 2;
+        const unsigned addr_64 = w_64 + h_64 * stride;
+
+        const PosType  x       = ctuArea.lx() + w * new_mts;
+        const PosType  y       = ctuArea.ly() + h * new_mts;
+        const CompArea fltArea = clipArea (CompArea (COMPONENT_Y, pcPic->chromaFormat, Area (x, y, new_mts, new_mts)), pcPic->Y());
+        const CPelBuf  picOrig = pcPic->getOrigBuf (fltArea);
+
+        if (x >= pcPic->lwidth() || y >= pcPic->lheight())
+        {
+          continue;
+        }
+        // Verifica que el bloque no se salga del frame
+        if (x + new_mts > pcPic->lwidth() || y + new_mts > pcPic->lheight())
+        {
+            continue;
+        }
+        //printf("PosType_depth2 (x, y) = (%d, %d)\n\tmts: %d\tmtsLog2: %d\tstride: %d\n", x, y, new_mts, (mtsLog2 - ), new_stride);
+
+        // Colineas
+        float minMDV, maxMDV, meanMDV, varMDV;
+        GenSlopeMDV(picOrig, 12, 32, minMDV, maxMDV, meanMDV, varMDV);
+
+        // Loading the right models
+        TF_Graph   *graph   = graph_32;
+        TF_Session *session = session_32;
+        TF_Status  *status  = status_32;
+
+        // Structured data
+        float blocks_per_frame = getBlocksPerFrame(new_mts, new_mts, pcv.lumaWidth, pcv.lumaHeight);
+        float baseQP_scaled  = (static_cast<float>(adaptedCtuQP) - 29.2842313) / 10.3533340; // Ojo, más abajo también aparece
+        //float baseQP_scaled  = (static_cast<float>(cs.picture->m_subCtuQP[addr_64]) - 29.2842313) / 10.3533340; // Ojo, más abajo también aparece
+        float blocks_per_frame_scaled = (blocks_per_frame - 5843.88023) / 3169.34302;
+        float minMDV_scaled  = (minMDV - 122.203985) / 312.444207;
+        float maxMDV_scaled  = (maxMDV - 393.245858) / 833.043946;
+        float meanMDV_scaled = (meanMDV - 265.516839) / 546.013207;
+        float varMDV_scaled  = (varMDV - 54619.1956) / 477024.794;
+        float structured_data_tmp[6] = {baseQP_scaled, blocks_per_frame_scaled, minMDV_scaled, maxMDV_scaled, meanMDV_scaled, varMDV_scaled};
+        float* structured_data = static_cast<float*>(malloc(6 * sizeof(float)));
+        memcpy(structured_data, structured_data_tmp, sizeof(structured_data_tmp));
+        const int64_t dims_structured[] = {1, 6}; // Structured tensor dimensions
+        TF_Tensor* input_tensor_structured = TF_NewTensor(
+          TF_FLOAT,               // Data type
+          dims_structured,        // Tensor dimensions
+          2,                      // Number of dimensions
+          structured_data,        // Tensor data
+          sizeof(float) * 6,      // Length of the data in bytes
+          [](void* data, size_t, void*) { delete[] static_cast<float*>(data); }, // Deallocator
+          nullptr                 // Deallocator arg
+        );
+
+        // Image data
+        TF_Tensor* input_tensor_image = CPelBufToTFTensor(picOrig, new_mts, bitDepth);
+
+        // Combined input (image and structured data)
+        TF_Tensor* input_tensors[] = {input_tensor_image, input_tensor_structured};
+
+        // Define input operations
+        TF_Output inputs[] = {
+          {TF_GraphOperationByName(graph, "serving_default_image_input"), 0},
+          {TF_GraphOperationByName(graph, "serving_default_structured_input"), 0}
+        };
+
+        if (inputs[0].oper == nullptr || inputs[1].oper == nullptr) {
+          std::cerr << "Error: Failed to find the input operations in the graph." << std::endl;
+          //return adaptedCtuQP;
+          continue;
+        }
+
+        // Output operation
+        TF_Output output_op = {TF_GraphOperationByName(graph, "StatefulPartitionedCall"), 0};
+        if (output_op.oper == nullptr) {
+          std::cerr << "Error: Failed to find the operation 'StatefulPartitionedCall' in the graph." << std::endl;
+          //return adaptedCtuQP;
+          continue;
+        }
+
+        TF_Tensor* output_tensor = nullptr;
+
+        // Run the session
+        TF_SessionRun(session, NULL,
+                      inputs, input_tensors, 2, // Input tensors, input tensor count
+                      &output_op, &output_tensor, 1, // Output tensors, output tensor count
+                      NULL, 0, // Target operations, target operation count
+                      NULL, status);
+
+        if (TF_GetCode(status) != TF_OK) {
+          std::cerr << "Error running the session: " << TF_Message(status) << std::endl;
+          //return adaptedCtuQP;
+          continue;
+        }
+
+        // Extract and print the result
+        auto prediction = static_cast<float*>(TF_TensorData(output_tensor));
+        int prediction_int = static_cast<int>(floor(prediction[0]));
+        prediction_int = std::max(-6, std::min(6, prediction_int));
+        //printf("\tPrediction: %d, ", prediction_int);
+
+        // Free resources
+        TF_DeleteTensor(input_tensor_image);
+        TF_DeleteTensor(input_tensor_structured);
+        TF_DeleteTensor(output_tensor);
+
+        //std::cout << "Model prediction: " << prediction_int << std::endl;
+        //cs.picture->m_subCtuQP[addr] = (int8_t)Clip3 (0, MAX_QP, adaptedCtuQP + prediction_int);
+        int new_QP                   = Clip3(baseQP - 6, baseQP + 6, adaptedCtuQP + prediction_int);
+        //int new_QP                   = Clip3(baseQP - 6, baseQP + 6, cs.picture->m_subCtuQP[addr_64] + prediction_int);
+        cs.picture->m_subCtuQP_depth2[addr] = (int8_t) Clip3(0, MAX_QP, new_QP);
+        //printf("new_QP_32: %d [%d]\n", new_QP, cs.picture->m_subCtuQP_depth2[addr]);fflush(stdout);
+      }
+    }
+#endif // ENABLE_OUR_QPA_32
   }
 
   return adaptedCtuQP;
