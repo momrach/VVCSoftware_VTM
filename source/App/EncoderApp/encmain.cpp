@@ -257,7 +257,8 @@ int main(int argc, char* argv[])
   sess_opts_32 = TF_NewSessionOptions();
   run_opts_32  = NULL;
   //const char *tensor_model_32 = "/home/javier.ruiza/SCRIPT_VTM_CSV/models32/simple_colineas_32x32_v07_filter";
-  const char *tensor_model_32 = "/home/javier.ruiza/SCRIPT_VTM_CSV/models32/simple_colineas_32x32_v11_filter";
+  //const char *tensor_model_32 = "/home/javier.ruiza/SCRIPT_VTM_CSV/models32/simple_colineas_32x32_v11_filter";
+  const char *tensor_model_32 = "/home/javier.ruiza/SCRIPT_VTM_CSV/models32/simple_colineas_32x32_v11_nocallback_filter";
   const char *tags_32[]       = { "serve" };   // tag used to load the model
   int         ntags_32        = 1;
   session_32  = TF_LoadSessionFromSavedModel(sess_opts_32, run_opts_32, tensor_model_32, tags_32, ntags_32, graph_32, NULL, status_32);
