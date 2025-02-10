@@ -20,3 +20,4 @@ deploy
 /cfg/*.yuv
 /cfg/*.csv
 /cfg/*.txt
+libtensorflow/

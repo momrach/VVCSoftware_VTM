@@ -47,7 +47,8 @@
 
 #include <math.h>
 #if ENABLE_OUR_QPA_64 || ENABLE_OUR_QPA_32 || ENABLE_OUR_QPA_128
-#include <tensorflow/c/c_api.h>
+#include <../../libtensorflow/include/tensorflow/c/c_api.h>
+//#include "C:\TFM\VVCSoftware_VTM\libtensorflow\include\tensorflow\c\c_api.h"
 #endif
 #if ENABLE_OUR_QPA_64 || ENABLE_OUR_QPA_128
 extern TF_Graph          *graph_64;
@@ -1033,7 +1034,8 @@ static void GenSlopeMDV(const CPelBuf& picOrig, int nSlopes, int N, float& minMD
   std::vector<int> PU (N * N);
   for (int y = 0; y < N; y++) {
     for (int x = 0; x < N; x++) {
-      PU[y * N + x] = static_cast<float>(picOrig.buf[y * picOrig.stride + x]);
+      //PU[y * N + x] = static_cast<float>(picOrig.buf[y * picOrig.stride + x]);
+      PU[y * N + x] = picOrig.buf[y * picOrig.stride + x];
     }
   }
   
@@ -1061,7 +1063,7 @@ static void GenSlopeMDV(const CPelBuf& picOrig, int nSlopes, int N, float& minMD
         ListDy.erase(std::unique(ListDy.begin(), ListDy.end()), ListDy.end());
       }
     }
-    int nCoLines = ListDy.size();
+    size_t nCoLines = ListDy.size();
 
     // Calculo los pixeles pertenecientes a cada colinea con slope r
     int PixCount = 0;
@@ -1108,14 +1110,14 @@ static void GenSlopeMDV(const CPelBuf& picOrig, int nSlopes, int N, float& minMD
   }
 
   // Calculamos minMDV, maxMDV, meanMDV, y varMDV
-  minMDV = *std::min_element(PUMDVs.begin(), PUMDVs.end());
-  maxMDV = *std::max_element(PUMDVs.begin(), PUMDVs.end());
-  meanMDV = std::accumulate(PUMDVs.begin(), PUMDVs.end(), 0.0) / PUMDVs.size();
+  minMDV = static_cast<float>(*std::min_element(PUMDVs.begin(), PUMDVs.end()));
+  maxMDV = static_cast<float>(*std::max_element(PUMDVs.begin(), PUMDVs.end()));
+  meanMDV = static_cast<float>(std::accumulate(PUMDVs.begin(), PUMDVs.end(), 0.0) / PUMDVs.size());
   double accum = 0.0;
   for (size_t i = 0; i < PUMDVs.size(); ++i) {
     accum += (PUMDVs[i] - meanMDV) * (PUMDVs[i] - meanMDV);
   }
-  varMDV = accum / (PUMDVs.size() - 1); // ddof=1
+  varMDV = static_cast<float>(accum / (PUMDVs.size() - 1)); // ddof=1
 }
 #endif // ENABLE_OUR_QPA_32
 #if ENABLE_OUR_QPA_128
@@ -1705,8 +1707,8 @@ static int applyQPAdaptationSubCtu (CodingStructure &cs, const UnitArea ctuArea,
 
         // Structured data
         float blocks_per_frame = getBlocksPerFrame(mts, mts, pcv.lumaWidth, pcv.lumaHeight);
-        float baseQP_scaled = (static_cast<float>(adaptedCtuQP) - 32.01788424019076729) / 7.068845926864446128;
-        float blocks_per_frame_scaled = (blocks_per_frame - 1465.198313771639050) / 792.0314754755944477;
+        float baseQP_scaled = (static_cast<float>(adaptedCtuQP) - 32.01788424019076729f) / 7.068845926864446128f;
+        float blocks_per_frame_scaled = (blocks_per_frame - 1465.198313771639050f) / 792.0314754755944477f;
         float structured_data_tmp[2] = {baseQP_scaled, blocks_per_frame_scaled};
         float* structured_data = static_cast<float*>(malloc(2 * sizeof(float)));
         memcpy(structured_data, structured_data_tmp, sizeof(structured_data_tmp));
@@ -1854,13 +1856,13 @@ static int applyQPAdaptationSubCtu (CodingStructure &cs, const UnitArea ctuArea,
 
         // Structured data
         float blocks_per_frame = getBlocksPerFrame(new_mts, new_mts, pcv.lumaWidth, pcv.lumaHeight);
-        float baseQP_scaled  = (static_cast<float>(adaptedCtuQP) - 29.2842313) / 10.3533340; // Ojo, más abajo también aparece
-        //float baseQP_scaled  = (static_cast<float>(cs.picture->m_subCtuQP[addr_64]) - 29.2842313) / 10.3533340; // Ojo, más abajo también aparece
-        float blocks_per_frame_scaled = (blocks_per_frame - 5843.88023) / 3169.34302;
-        float minMDV_scaled  = (minMDV - 122.203985) / 312.444207;
-        float maxMDV_scaled  = (maxMDV - 393.245858) / 833.043946;
-        float meanMDV_scaled = (meanMDV - 265.516839) / 546.013207;
-        float varMDV_scaled  = (varMDV - 54619.1956) / 477024.794;
+        float baseQP_scaled  = (static_cast<float>(adaptedCtuQP) - 29.2842313f) / 10.3533340f; // Ojo, más abajo también aparece
+        //float baseQP_scaled  = (static_cast<float>(cs.picture->m_subCtuQP[addr_64]) - 29.2842313f) / 10.3533340f; // Ojo, más abajo también aparece
+        float blocks_per_frame_scaled = (blocks_per_frame - 5843.88023f) / 3169.34302f;
+        float minMDV_scaled  = (minMDV - 122.203985f) / 312.444207f;
+        float maxMDV_scaled  = (maxMDV - 393.245858f) / 833.043946f;
+        float meanMDV_scaled = (meanMDV - 265.516839f) / 546.013207f;
+        float varMDV_scaled  = (varMDV - 54619.1956f) / 477024.794f;
         float structured_data_tmp[6] = {baseQP_scaled, blocks_per_frame_scaled, minMDV_scaled, maxMDV_scaled, meanMDV_scaled, varMDV_scaled};
         float* structured_data = static_cast<float*>(malloc(6 * sizeof(float)));
         memcpy(structured_data, structured_data_tmp, sizeof(structured_data_tmp));

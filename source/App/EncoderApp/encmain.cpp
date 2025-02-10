@@ -239,7 +239,11 @@ int main(int argc, char* argv[])
   status_64    = TF_NewStatus();
   sess_opts_64 = TF_NewSessionOptions();
   run_opts_64  = NULL;
+#ifdef _WIN32
+  const char *tensor_model_64 = "C:\\TFM\\VVCSoftware_VTM\\libtensorflow\\model_epoch_39";
+#else
   const char *tensor_model_64 = "/home/javier.ruiza/SCRIPT_VTM_CSV/models/simple_9_FINAL512_noearly_largedataset/model_epoch_39";
+#endif
   const char *tags_64[]       = { "serve" };   // tag used to load the model
   int         ntags_64        = 1;
   session_64  = TF_LoadSessionFromSavedModel(sess_opts_64, run_opts_64, tensor_model_64, tags_64, ntags_64, graph_64, NULL, status_64);
@@ -256,8 +260,11 @@ int main(int argc, char* argv[])
   status_32    = TF_NewStatus();
   sess_opts_32 = TF_NewSessionOptions();
   run_opts_32  = NULL;
-  //const char *tensor_model_32 = "/home/javier.ruiza/SCRIPT_VTM_CSV/models32/simple_colineas_32x32_v07_filter";
+#ifdef _WIN32
+  const char *tensor_model_32 = "C:\\TFM\\VVCSoftware_VTM\\libtensorflow\\simple_colineas_32x32_v11_filter";
+#else
   const char *tensor_model_32 = "/home/javier.ruiza/SCRIPT_VTM_CSV/models32/simple_colineas_32x32_v11_filter";
+#endif
   const char *tags_32[]       = { "serve" };   // tag used to load the model
   int         ntags_32        = 1;
   session_32  = TF_LoadSessionFromSavedModel(sess_opts_32, run_opts_32, tensor_model_32, tags_32, ntags_32, graph_32, NULL, status_32);
